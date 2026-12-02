@@ -4,10 +4,18 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type * as RepoEnv from '@repo/env';
+import { env } from '@repo/env';
 import { firmarJwtCore } from '../core/core-crypto';
 import { CoreJwksService } from '../core/core-jwks.service';
 import type { UsuarioAutenticado } from '../usuario-demo';
 import { CoreJwtGuard } from './core-jwt.guard';
+
+jest.mock('@repo/env', () => {
+  const actual = jest.requireActual<typeof RepoEnv>('@repo/env');
+  return { ...actual, env: { ...actual.env } };
+});
+const mockEnv = env as unknown as Record<string, unknown>;
 
 function crearContexto(
   headers: Record<string, string>,
@@ -125,5 +133,46 @@ describe('CoreJwtGuard', () => {
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  describe('headers X-User-* sin Bearer', () => {
+    const original = { ...mockEnv };
+    afterEach(() => Object.assign(mockEnv, original));
+
+    const conHeaders = {
+      'X-User-Id': 'u-falso',
+      'X-User-Roles': 'ADMIN',
+    };
+
+    it('los rechaza con CORE real y sin CORE_GATEWAY_SECRET', async () => {
+      mockEnv.CORE_BASE_URL = 'https://core.example.test';
+      mockEnv.CORE_GATEWAY_SECRET = undefined;
+      const { ctx, req, reflector } = crearContexto(conHeaders);
+      const guard = new CoreJwtGuard(jwksService, reflector);
+
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(req.usuario).toBeUndefined();
+    });
+
+    it('con el secreto definido exigen la firma del gateway', async () => {
+      mockEnv.CORE_BASE_URL = 'https://core.example.test';
+      mockEnv.CORE_GATEWAY_SECRET = 'secreto-de-prueba';
+      const { ctx, reflector } = crearContexto(conHeaders);
+      const guard = new CoreJwtGuard(jwksService, reflector);
+
+      await expect(guard.canActivate(ctx)).rejects.toThrow(/firma del Gateway/);
+    });
+
+    it('sin CORE real (local y tests) se aceptan sin firma', async () => {
+      mockEnv.CORE_BASE_URL = undefined;
+      mockEnv.CORE_GATEWAY_SECRET = undefined;
+      const { ctx, req, reflector } = crearContexto(conHeaders);
+      const guard = new CoreJwtGuard(jwksService, reflector);
+
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(req.usuario?.id).toBe('u-falso');
+    });
   });
 });
