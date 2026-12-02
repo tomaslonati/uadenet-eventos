@@ -9,6 +9,7 @@ import {
   VistaTarjetas,
   type VistaCartelera,
 } from "@/components/eventos/vistas-cartelera";
+import { ErrorDeCarga } from "@/components/shell/error-de-carga";
 import { Boton } from "@/components/ui/boton";
 import { claseControl } from "@/components/ui/campo";
 import { ChipsFiltro, Segmentado } from "@/components/ui/controles";
@@ -41,7 +42,13 @@ const OPCIONES_ESTADO_CARTELERA: {
 ];
 
 export default function Cartelera() {
-  const { sede, eventos: catalogo, cargandoDatos, estaInscripto } = useSesion();
+  const {
+    sede,
+    eventos: catalogo,
+    cargandoDatos,
+    errorCarga,
+    estaInscripto,
+  } = useSesion();
   const [vista, setVista] = useState<VistaCartelera>("agenda");
   const [estadoTemporal, setEstadoTemporal] =
     useState<EstadoTemporalCartelera>("proximos");
@@ -134,6 +141,8 @@ export default function Cartelera() {
 
       {cargandoDatos && eventos.length === 0 ? (
         <EstadoVacio texto="Cargando eventos desde la API…" />
+      ) : errorCarga && catalogo.length === 0 ? (
+        <ErrorDeCarga que="los eventos" />
       ) : eventos.length === 0 ? (
         <EstadoVacio
           texto={

@@ -3,6 +3,7 @@
 import { HORAS_ANTICIPACION_CANCELACION } from "@repo/contracts";
 import { useState } from "react";
 
+import { ErrorDeCarga } from "@/components/shell/error-de-carga";
 import { Badge } from "@/components/ui/badge";
 import { Boton, BotonLink, GrupoBotones } from "@/components/ui/boton";
 import { Credencial } from "@/components/ui/credencial";
@@ -42,6 +43,7 @@ export default function MisInscripciones() {
     inscripciones,
     inscripcionesDetalle,
     cargandoDatos,
+    errorCarga,
     cancelarInscripcion,
     mostrarToast,
   } = useSesion();
@@ -309,7 +311,9 @@ export default function MisInscripciones() {
         </Seccion>
       ) : null}
 
-      {mis.length === 0 && canceladas.length === 0 ? (
+      {mis.length === 0 && canceladas.length === 0 && errorCarga && !cargandoDatos ? (
+        <ErrorDeCarga que="tus inscripciones" />
+      ) : mis.length === 0 && canceladas.length === 0 ? (
         <EstadoVacio
           texto={
             cargandoDatos

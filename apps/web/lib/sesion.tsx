@@ -251,6 +251,8 @@ type Sesion = {
 
   eventos: Evento[];
   cargandoDatos: boolean;
+  /** `true` si falló el último pedido de eventos o de inscripciones (timeout, API caída). */
+  errorCarga: boolean;
   recargarDatos: () => Promise<void>;
 
   saldo: number;
@@ -287,6 +289,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   });
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [cargandoDatos, setCargandoDatos] = useState<boolean>(false);
+  const [errorCarga, setErrorCarga] = useState<boolean>(false);
   const [saldo, setSaldo] = useState<number>(0);
   const [inscripcionesDetalle, setInscripcionesDetalle] = useState<
     InscripcionApi[]
@@ -304,15 +307,23 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     const miCarga = nuevaCarga();
     const vigente = () => esCargaVigente(miCarga);
     setCargandoDatos(true);
+    setErrorCarga(false);
+    const marcarError = () => {
+      if (vigente()) setErrorCarga(true);
+    };
     // Cada recurso se aplica apenas llega: un saldo o un catálogo lentos no
     // deben dejar la cartelera esperando.
     const tareas = [
-      fetchEventosApi(token).then((r) => {
-        if (vigente()) setEventos(r);
-      }),
-      fetchInscripcionesApi(token).then((r) => {
-        if (vigente()) setInscripcionesDetalle(r);
-      }),
+      fetchEventosApi(token)
+        .then((r) => {
+          if (vigente()) setEventos(r);
+        })
+        .catch(marcarError),
+      fetchInscripcionesApi(token)
+        .then((r) => {
+          if (vigente()) setInscripcionesDetalle(r);
+        })
+        .catch(marcarError),
       fetchSedesApi(token).then((sedesRemotas) => {
         if (vigente() && sedesRemotas.length > 0) {
           setSedes(sedesRemotas.map((s) => s.nombre));
@@ -463,6 +474,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     setUsuarioIdSesion("");
     setEventos([]);
     setInscripcionesDetalle([]);
+    setErrorCarga(false);
     setSaldo(0);
     try {
       sessionStorage.removeItem(STORAGE_KEY_SESION);
@@ -540,6 +552,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
 
       eventos,
       cargandoDatos,
+      errorCarga,
       recargarDatos,
 
       saldo,
@@ -569,6 +582,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     tarifas,
     eventos,
     cargandoDatos,
+    errorCarga,
     recargarDatos,
     saldo,
     refrescarSaldo,
