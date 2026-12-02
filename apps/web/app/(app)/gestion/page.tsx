@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { ErrorDeCarga } from "@/components/shell/error-de-carga";
+import { SoloAdministrativos } from "@/components/shell/solo-administrativos";
 import { Badge } from "@/components/ui/badge";
 import { BotonLink } from "@/components/ui/boton";
 import { BarraCupo, Segmentado } from "@/components/ui/controles";
@@ -34,6 +35,14 @@ const TABS_GESTION: { valor: TabGestion; label: string }[] = [
 ];
 
 export default function Gestion() {
+  return (
+    <SoloAdministrativos>
+      <ContenidoGestion />
+    </SoloAdministrativos>
+  );
+}
+
+function ContenidoGestion() {
   const {
     sede,
     sedes,
