@@ -145,6 +145,17 @@ function fetchApi(input: string, init: RequestInit = {}): Promise<Response> {
   return fetch(input, { signal: AbortSignal.timeout(TIMEOUT_API_MS), ...init });
 }
 
+/**
+ * En Vercel la API arranca en frío y la primera respuesta puede tardar ~20 s. Se la despierta apenas se
+ * abre el login, mientras la persona escribe, para que el ingreso y la primera pantalla no la esperen.
+ */
+export function despertarApi(): void {
+  void fetch(`${API_BASE_URL}/health`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(60_000),
+  }).catch(() => undefined);
+}
+
 function headersDe(token?: string | null, json = false): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
