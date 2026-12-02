@@ -2,11 +2,147 @@ import { z } from "zod";
 import type { CategoriaPrecio } from "./evento.schema.js";
 
 /**
- * Shapes de lo que devuelve Backoffice Administrativo. Los ids se validan con
- * `guid` (no `uuid`) porque son de otro módulo y no controlamos su versión.
+ * Contratos oficiales de Backoffice Administrativo (BO1 `/internal/v1/*`,
+ * `openapi-internas.yaml` + `openapi.yaml`) y los DTOs normalizados que
+ * consumen los servicios internos del módulo Eventos.
  */
 
-/** `GET /api/v1/backoffice/sedes` — el shape no está confirmado por Backoffice, se asume `id` + `nombre`. */
+export function backofficePagedResponseSchema<T extends z.ZodTypeAny>(
+  itemSchema: T,
+) {
+  return z.object({
+    items: z.array(itemSchema),
+    nextCursor: z.string().nullable(),
+  });
+}
+
+export const backofficeSiteStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
+export type BackofficeSiteStatus = z.infer<typeof backofficeSiteStatusSchema>;
+
+/** `GET /internal/v1/sites` */
+export const backofficeSiteSchema = z.object({
+  siteId: z.guid(),
+  code: z.string(),
+  name: z.string(),
+  address: z.string().optional(),
+  city: z.string().optional(),
+  province: z.string().nullable().optional(),
+  country: z.string().optional(),
+  timezone: z.string().optional(),
+  status: backofficeSiteStatusSchema,
+  locationCount: z.number().int().nonnegative().optional(),
+  updatedAt: z.string().optional(),
+});
+
+export type BackofficeSite = z.infer<typeof backofficeSiteSchema>;
+
+export const backofficeLocationStatusSchema = z.enum([
+  "ACTIVE",
+  "INACTIVE",
+  "MAINTENANCE",
+]);
+export type BackofficeLocationStatus = z.infer<
+  typeof backofficeLocationStatusSchema
+>;
+
+/** `GET /internal/v1/locations` */
+export const backofficeLocationSchema = z.object({
+  locationId: z.guid(),
+  siteId: z.guid(),
+  code: z.string(),
+  name: z.string(),
+  type: z.string(),
+  capacity: z.number().int(),
+  building: z.string().nullable().optional(),
+  floor: z.string().nullable().optional(),
+  accessible: z.boolean().optional(),
+  eventCapable: z.boolean(),
+  equipment: z.record(z.string(), z.unknown()).optional(),
+  status: backofficeLocationStatusSchema,
+});
+
+export type BackofficeLocation = z.infer<typeof backofficeLocationSchema>;
+
+export const backofficeRateTypeSchema = z.enum([
+  "LIBRARY_LATE_FEE",
+  "DINING_RESERVATION",
+  "EVENT_REGISTRATION",
+]);
+export type BackofficeRateType = z.infer<typeof backofficeRateTypeSchema>;
+
+export const backofficeRateCategorySchema = z.enum(["GENERAL", "SPECIAL"]);
+export type BackofficeRateCategory = z.infer<
+  typeof backofficeRateCategorySchema
+>;
+
+export const RATE_CATEGORY_POR_CATEGORIA: Record<
+  CategoriaPrecio,
+  BackofficeRateCategory
+> = {
+  general: "GENERAL",
+  especial: "SPECIAL",
+};
+
+export const backofficeRateStatusSchema = z.enum([
+  "PROGRAMADA",
+  "VIGENTE",
+  "DEROGADA",
+]);
+export type BackofficeRateStatus = z.infer<typeof backofficeRateStatusSchema>;
+
+/** `GET /internal/v1/rates?rateType=EVENT_REGISTRATION` (`amount` viaja como string decimal). */
+export const backofficeRateSchema = z.object({
+  rateId: z.guid(),
+  rateType: backofficeRateTypeSchema,
+  component: z.string().nullable().optional(),
+  category: backofficeRateCategorySchema.nullable().optional(),
+  siteId: z.guid().nullable().optional(),
+  amount: z.union([z.string().regex(/^\d+(\.\d+)?$/), z.number()]),
+  currency: z.string(),
+  effectiveFrom: z.string(),
+  effectiveTo: z.string().nullable().optional(),
+  status: backofficeRateStatusSchema,
+  createdBy: z.string().optional(),
+  reason: z.string().optional(),
+});
+
+export type BackofficeRate = z.infer<typeof backofficeRateSchema>;
+
+export const backofficeUserStatusSchema = z.enum([
+  "INVITED",
+  "ACTIVE",
+  "SUSPENDED",
+  "DISABLED",
+]);
+export type BackofficeUserStatus = z.infer<typeof backofficeUserStatusSchema>;
+
+export const backofficePersonTypeSchema = z.enum([
+  "STUDENT",
+  "TEACHER",
+  "ADMIN",
+]);
+export type BackofficePersonType = z.infer<typeof backofficePersonTypeSchema>;
+
+/** `GET /internal/v1/users/{userId}` */
+export const backofficeUserDetailSchema = z.object({
+  userId: z.string().min(1),
+  email: z.string(),
+  firstName: z.string(),
+  lastName: z.string(),
+  documentId: z.string().optional(),
+  fileNumber: z.string().optional(),
+  type: backofficePersonTypeSchema.optional(),
+  types: z.array(backofficePersonTypeSchema).optional(),
+  roles: z.array(z.string()).default([]),
+  permissions: z.array(z.string()).optional(),
+  status: backofficeUserStatusSchema.optional(),
+  siteId: z.guid().optional(),
+});
+
+export type BackofficeUserDetail = z.infer<typeof backofficeUserDetailSchema>;
+
+/** DTOs normalizados que exponen y consumen los servicios de Eventos. */
+
 export const sedeBackofficeSchema = z.object({
   id: z.guid(),
   nombre: z.string(),
@@ -14,7 +150,6 @@ export const sedeBackofficeSchema = z.object({
 
 export type SedeBackoffice = z.infer<typeof sedeBackofficeSchema>;
 
-/** `GET /api/v1/backoffice/sedes/{sedeId}/espacios?aptoEventos=true` */
 export const espacioBackofficeSchema = z.object({
   id: z.guid(),
   sedeId: z.guid(),
@@ -23,7 +158,7 @@ export const espacioBackofficeSchema = z.object({
   tipo: z.string(),
   capacidad: z.number().int(),
   aptoEventos: z.boolean(),
-  estado: z.string(),
+  estado: backofficeLocationStatusSchema,
 });
 
 export type EspacioBackoffice = z.infer<typeof espacioBackofficeSchema>;
@@ -41,7 +176,6 @@ export const CONCEPTO_POR_CATEGORIA: Record<CategoriaPrecio, ConceptoTarifa> = {
   especial: "EVENTO_INSCRIPCION_ESPECIAL",
 };
 
-/** `GET /api/v1/backoffice/tarifas/vigente?concepto=&fecha=` */
 export const tarifaVigenteSchema = z.object({
   concepto: conceptoTarifaSchema,
   sede: z.string().nullable(),
@@ -58,7 +192,6 @@ export const tarifaVigenteSchema = z.object({
 
 export type TarifaVigente = z.infer<typeof tarifaVigenteSchema>;
 
-/** `GET /api/v1/backoffice/usuarios/{id}` */
 export const usuarioBackofficeSchema = z.object({
   id: z.string(),
   nombre: z.string(),
@@ -68,3 +201,4 @@ export const usuarioBackofficeSchema = z.object({
 });
 
 export type UsuarioBackoffice = z.infer<typeof usuarioBackofficeSchema>;
+
