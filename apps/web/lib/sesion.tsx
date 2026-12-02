@@ -13,7 +13,6 @@ import {
 
 import {
   API_BASE_URL,
-  TARIFAS_DEFAULT,
   TODAS_LAS_SEDES,
   cancelarInscripcionApi,
   crearInscripcionApi,
@@ -23,10 +22,10 @@ import {
   fetchSaldoApi,
   fetchSedesApi,
   fetchTarifasApi,
-  type CategoriaPrecio,
   type Evento,
   type InscripcionApi,
   type LocacionApi,
+  type TarifasVigentes,
 } from "./api";
 import { iniciales } from "./formato";
 
@@ -248,7 +247,7 @@ type Sesion = {
   cambiarSede: (sede: string) => void;
   sedes: string[];
   locaciones: LocacionApi[];
-  tarifas: Record<CategoriaPrecio, number>;
+  tarifas: TarifasVigentes;
 
   eventos: Evento[];
   cargandoDatos: boolean;
@@ -278,13 +277,14 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const [sesionLista, setSesionLista] = useState(false);
   const [emailSesion, setEmailSesion] = useState<string>("usuario@uadenet.edu");
   const [nombreSesion, setNombreSesion] = useState<string>("Usuario UADE");
-  const [usuarioIdSesion, setUsuarioIdSesion] =
-    useState<string>("seed-admin-demo");
+  const [usuarioIdSesion, setUsuarioIdSesion] = useState<string>("");
   const [sede, setSede] = useState<string>(TODAS_LAS_SEDES);
   const [sedes, setSedes] = useState<string[]>([]);
   const [locaciones, setLocaciones] = useState<LocacionApi[]>([]);
-  const [tarifas, setTarifas] =
-    useState<Record<CategoriaPrecio, number>>(TARIFAS_DEFAULT);
+  const [tarifas, setTarifas] = useState<TarifasVigentes>({
+    general: null,
+    especial: null,
+  });
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [cargandoDatos, setCargandoDatos] = useState<boolean>(false);
   const [saldo, setSaldo] = useState<number>(0);
@@ -460,7 +460,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const cerrarSesion = useCallback(async () => {
     const tokenActual = accessToken;
     setAccessToken(null);
-    setUsuarioIdSesion("seed-admin-demo");
+    setUsuarioIdSesion("");
     setEventos([]);
     setInscripcionesDetalle([]);
     setSaldo(0);

@@ -41,8 +41,12 @@ export function vistaDe(evento: Evento, inscripto: boolean): EventoVista {
     lleno: estaLleno(evento),
     porcentaje: porcentajeCupo(evento),
     cupoLabel: cupoTexto(evento),
-    precioLabel: evento.precio ? pesos(evento.precio) : "Gratuito",
-    gratuito: evento.precio === 0,
+    precioLabel: !evento.tarifaDisponible
+      ? "Sin tarifa vigente"
+      : evento.esPago && evento.precio > 0
+        ? pesos(evento.precio)
+        : "Gratuito",
+    gratuito: !evento.esPago,
     fechaLarga: fechaLarga(evento.fecha),
     fechaCorta: fechaCorta(evento.fecha),
     dia: dia(evento.fecha),
