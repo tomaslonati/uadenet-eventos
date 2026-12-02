@@ -67,6 +67,8 @@ export class CoreTokenService {
               'wallet:read:any',
               'events:publish',
               'notifications:send',
+              'backoffice:read',
+              'backoffice:people:read',
             ],
           },
           900,
