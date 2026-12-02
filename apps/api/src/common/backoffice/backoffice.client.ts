@@ -10,6 +10,7 @@ import {
   type BackofficeRateCategory,
   type BackofficeSite,
   type BackofficeUserDetail,
+  type CategoriaPrecio,
   type ConceptoTarifa,
   type EspacioBackoffice,
   type SedeBackoffice,
@@ -42,12 +43,21 @@ export class BackofficeHttpError extends Error {
     readonly ruta: string,
     readonly code?: string,
     detail?: string,
+    readonly retryAfterSeconds?: number,
   ) {
     const detalle = detail ? `: ${detail}` : '';
     const codigo = code ? ` (${code})` : '';
     super(`Backoffice respondió ${status}${codigo} en ${ruta}${detalle}`);
     this.name = 'BackofficeHttpError';
   }
+}
+
+function parsearRetryAfter(valor: string | null): number | undefined {
+  if (!valor) return undefined;
+  const limpio = valor.trim();
+  if (!/^\d+(\.\d+)?$/.test(limpio)) return undefined;
+  const segundos = Number.parseFloat(limpio);
+  return Number.isFinite(segundos) && segundos >= 0 ? segundos : undefined;
 }
 
 function usarMockEnMemoria(): boolean {
@@ -158,7 +168,13 @@ export class BackofficeClient {
 
   constructor(
     @Optional() private readonly coreTokenService?: CoreTokenService,
-  ) {}
+  ) {
+    if (!USA_BACKOFFICE_MOCK && env.BACKOFFICE_BASE_URL?.includes('/api/v1')) {
+      this.logger.warn(
+        `BACKOFFICE_BASE_URL (${env.BACKOFFICE_BASE_URL}) contiene "/api/v1". BackofficeClient consume las rutas directas BO1 (/internal/v1/*); verificá que apunte a la URL interna de Backoffice.`,
+      );
+    }
+  }
 
   async listarSedes(): Promise<SedeBackoffice[]> {
     const sites = await this.paginar(
@@ -203,9 +219,8 @@ export class BackofficeClient {
   }
 
   /**
-   * Consulta la tarifa vigente para una categoría de evento en Backoffice.
-   * Devuelve `null` si Backoffice responde `items: []` (o `404`), indicando que
-   * no hay ninguna versión vigente para esa fecha/concepto.
+   * Consulta la tarifa global vigente para una categoría de evento en Backoffice.
+   * Devuelve `null` si Backoffice no tiene ninguna tarifa global `VIGENTE` para esa fecha/concepto.
    */
   async tarifaVigente(
     concepto: ConceptoTarifa,
@@ -236,17 +251,58 @@ export class BackofficeClient {
       { nullEn404: true },
     );
 
-    if (!rates || rates.length === 0) {
-      return null;
+    const elegida = rates.find(
+      (r) =>
+        r.status === 'VIGENTE' &&
+        !r.siteId &&
+        (!r.category || r.category === category),
+    );
+    return elegida ? mapearTarifa(elegida, concepto) : null;
+  }
+
+  /**
+   * Consulta en un único request ambas tarifas globales vigentes de eventos (`GENERAL` y `SPECIAL`),
+   * reduciendo el consumo de cuota BO1 (120 req/min).
+   */
+  async tarifasVigentesEventos(
+    fecha?: string,
+  ): Promise<Record<CategoriaPrecio, TarifaVigente | null>> {
+    const at = normalizarInstanteAt(fecha);
+    const query: Record<string, string> = {
+      rateType: 'EVENT_REGISTRATION',
+    };
+    if (at) {
+      query.at = at;
     }
 
-    const elegida =
-      rates.find((r) => r.status === 'VIGENTE' && !r.siteId) ??
-      rates.find((r) => !r.siteId) ??
-      rates.find((r) => r.status === 'VIGENTE') ??
-      rates[0];
+    const rates = await this.paginar(
+      '/internal/v1/rates',
+      query,
+      backofficeRateSchema,
+      (cursor) =>
+        obtenerTarifasMockPaginado({
+          rateType: 'EVENT_REGISTRATION',
+          at,
+          cursor,
+          limit: LIMITE_PAGINA,
+        }),
+      { nullEn404: true },
+    );
 
-    return elegida ? mapearTarifa(elegida, concepto) : null;
+    const globalesVigentes = rates.filter(
+      (r) => r.status === 'VIGENTE' && !r.siteId,
+    );
+    const rateGeneral = globalesVigentes.find((r) => r.category === 'GENERAL');
+    const rateEspecial = globalesVigentes.find((r) => r.category === 'SPECIAL');
+
+    return {
+      general: rateGeneral
+        ? mapearTarifa(rateGeneral, 'EVENTO_INSCRIPCION_GENERAL')
+        : null,
+      especial: rateEspecial
+        ? mapearTarifa(rateEspecial, 'EVENTO_INSCRIPCION_ESPECIAL')
+        : null,
+    };
   }
 
   async obtenerUsuario(id: string): Promise<UsuarioBackoffice> {
@@ -269,6 +325,7 @@ export class BackofficeClient {
     const acumulados: T[] = [];
     let cursor: string | undefined;
     const cursoresVistos = new Set<string>();
+    let truncada = false;
 
     for (let pagina = 0; pagina < MAX_PAGINAS; pagina += 1) {
       const params = new URLSearchParams({
@@ -297,8 +354,18 @@ export class BackofficeClient {
       if (!data.nextCursor || cursoresVistos.has(data.nextCursor)) {
         break;
       }
+      if (pagina === MAX_PAGINAS - 1) {
+        truncada = true;
+        break;
+      }
       cursoresVistos.add(data.nextCursor);
       cursor = data.nextCursor;
+    }
+
+    if (truncada) {
+      this.logger.warn(
+        `Paginación truncada en ${ruta} al alcanzar ${MAX_PAGINAS} páginas (${acumulados.length} ítems acumulados).`,
+      );
     }
 
     return acumulados;
@@ -339,11 +406,16 @@ export class BackofficeClient {
         detail?: string;
         message?: string;
       } | null;
+      const retryAfterSeconds =
+        respuesta.status === 429
+          ? parsearRetryAfter(respuesta.headers.get('Retry-After'))
+          : undefined;
       const err = new BackofficeHttpError(
         respuesta.status,
         ruta,
         problema?.code,
         problema?.detail ?? problema?.message,
+        retryAfterSeconds,
       );
       this.logger.warn(err.message);
       throw err;

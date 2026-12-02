@@ -4,8 +4,14 @@ import type { Locacion, SedeBackoffice } from '@repo/contracts';
 import { BackofficeClient } from '../../common/backoffice/backoffice.client';
 import { LocacionesSyncService } from './locaciones-sync.service';
 
+const TTL_SEDES_MS = 10 * 60_000;
+
 @Injectable()
 export class LocacionesService {
+  private sedesCache: SedeBackoffice[] = [];
+  private sedesExpiraEn = 0;
+  private sedesCargaEnCurso?: Promise<SedeBackoffice[]>;
+
   constructor(
     private readonly backofficeClient: BackofficeClient,
     @Optional() private readonly syncService?: LocacionesSyncService,
@@ -26,6 +32,21 @@ export class LocacionesService {
   }
 
   async listarSedes(): Promise<SedeBackoffice[]> {
-    return this.backofficeClient.listarSedes();
+    if (Date.now() < this.sedesExpiraEn) {
+      return this.sedesCache;
+    }
+
+    this.sedesCargaEnCurso ??= this.backofficeClient
+      .listarSedes()
+      .then((sedes) => {
+        this.sedesCache = sedes;
+        this.sedesExpiraEn = Date.now() + TTL_SEDES_MS;
+        return sedes;
+      })
+      .finally(() => {
+        this.sedesCargaEnCurso = undefined;
+      });
+
+    return this.sedesCargaEnCurso;
   }
 }

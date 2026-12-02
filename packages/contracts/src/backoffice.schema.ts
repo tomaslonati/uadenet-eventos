@@ -24,14 +24,14 @@ export const backofficeSiteSchema = z.object({
   siteId: z.guid(),
   code: z.string(),
   name: z.string(),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  province: z.string().nullable().optional(),
-  country: z.string().optional(),
-  timezone: z.string().optional(),
+  address: z.string().nullish(),
+  city: z.string().nullish(),
+  province: z.string().nullish(),
+  country: z.string().nullish(),
+  timezone: z.string().nullish(),
   status: backofficeSiteStatusSchema,
-  locationCount: z.number().int().nonnegative().optional(),
-  updatedAt: z.string().optional(),
+  locationCount: z.number().int().nonnegative().nullish(),
+  updatedAt: z.string().nullish(),
 });
 
 export type BackofficeSite = z.infer<typeof backofficeSiteSchema>;
@@ -53,11 +53,11 @@ export const backofficeLocationSchema = z.object({
   name: z.string(),
   type: z.string(),
   capacity: z.number().int(),
-  building: z.string().nullable().optional(),
-  floor: z.string().nullable().optional(),
-  accessible: z.boolean().optional(),
+  building: z.string().nullish(),
+  floor: z.string().nullish(),
+  accessible: z.boolean().nullish(),
   eventCapable: z.boolean(),
-  equipment: z.record(z.string(), z.unknown()).optional(),
+  equipment: z.record(z.string(), z.unknown()).nullish(),
   status: backofficeLocationStatusSchema,
 });
 
@@ -94,16 +94,16 @@ export type BackofficeRateStatus = z.infer<typeof backofficeRateStatusSchema>;
 export const backofficeRateSchema = z.object({
   rateId: z.guid(),
   rateType: backofficeRateTypeSchema,
-  component: z.string().nullable().optional(),
-  category: backofficeRateCategorySchema.nullable().optional(),
-  siteId: z.guid().nullable().optional(),
+  component: z.string().nullish(),
+  category: backofficeRateCategorySchema.nullish(),
+  siteId: z.guid().nullish(),
   amount: z.union([z.string().regex(/^\d+(\.\d+)?$/), z.number()]),
   currency: z.string(),
   effectiveFrom: z.string(),
-  effectiveTo: z.string().nullable().optional(),
+  effectiveTo: z.string().nullish(),
   status: backofficeRateStatusSchema,
-  createdBy: z.string().optional(),
-  reason: z.string().optional(),
+  createdBy: z.string().nullish(),
+  reason: z.string().nullish(),
 });
 
 export type BackofficeRate = z.infer<typeof backofficeRateSchema>;
@@ -129,14 +129,17 @@ export const backofficeUserDetailSchema = z.object({
   email: z.string(),
   firstName: z.string(),
   lastName: z.string(),
-  documentId: z.string().optional(),
-  fileNumber: z.string().optional(),
-  type: backofficePersonTypeSchema.optional(),
-  types: z.array(backofficePersonTypeSchema).optional(),
-  roles: z.array(z.string()).default([]),
-  permissions: z.array(z.string()).optional(),
-  status: backofficeUserStatusSchema.optional(),
-  siteId: z.guid().optional(),
+  documentId: z.string().nullish(),
+  fileNumber: z.string().nullish(),
+  type: backofficePersonTypeSchema.nullish(),
+  types: z.array(backofficePersonTypeSchema).nullish(),
+  roles: z
+    .array(z.string())
+    .nullish()
+    .transform((roles) => roles ?? []),
+  permissions: z.array(z.string()).nullish(),
+  status: backofficeUserStatusSchema.nullish(),
+  siteId: z.guid().nullish(),
 });
 
 export type BackofficeUserDetail = z.infer<typeof backofficeUserDetailSchema>;
