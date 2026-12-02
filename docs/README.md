@@ -43,6 +43,7 @@ Esta carpeta es la memoria de `uadenet-eventos` entre sesiones y entre personas:
 **`04-guias/`**
 - [`bootstrap.md`](04-guias/bootstrap.md) — inicialización del monorepo desde cero (ya ejecutada; se conserva como referencia del orden y del porqué).
 - [`aplicar-migraciones.md`](04-guias/aplicar-migraciones.md) — cómo aplicar una migration al Supabase compartido (y registrarla), con la que está pendiente hoy.
+- [`pasar-dev-a-integraciones-reales.md`](04-guias/pasar-dev-a-integraciones-reales.md) — variables de Vercel, limpieza de la base y verificación para dejar dev con CORE y Backoffice reales (ADR 0019).
 - [`guion-demo.md`](04-guias/guion-demo.md) — recorrido para presentar el módulo y datos de prueba; incluye los chequeos previos.
 
 **`05-entregas/`**
