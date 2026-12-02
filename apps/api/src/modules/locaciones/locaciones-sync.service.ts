@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { db, locaciones, notInArray, sql } from '@repo/db';
-import { BackofficeClient } from '../../common/backoffice/backoffice.client';
+import {
+  BackofficeClient,
+  USA_BACKOFFICE_MOCK,
+} from '../../common/backoffice/backoffice.client';
 
 /** El catálogo de espacios cambia poco: alcanza con una sincronización espaciada. */
 export const INTERVALO_SYNC_MS = 10 * 60_000;
@@ -91,6 +94,11 @@ export class LocacionesSyncService implements OnModuleDestroy {
             aptoEventos: sql`excluded.apto_eventos`,
           },
         });
+
+      // El catálogo simulado no es el de la base compartida: deshabilitar "lo que no vino" rompería las locaciones reales.
+      if (USA_BACKOFFICE_MOCK) {
+        return;
+      }
 
       // Lo que Backoffice ya no marca apto no se borra (hay eventos que lo referencian): se deshabilita.
       await db
