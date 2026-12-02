@@ -17,6 +17,8 @@ import {
 
 const TTL_JWKS_MS = 10 * 60_000;
 const TIMEOUT_MS = 5_000;
+/** Cada cuánto, como mucho, un token con firma inválida fuerza releer el JWKS (evita que tokens falsos disparen un fetch por pedido). */
+const MIN_REFRESCO_POR_FIRMA_MS = 30_000;
 
 interface JwtHeader {
   alg?: string;
@@ -33,6 +35,7 @@ export class CoreJwksService {
   private readonly logger = new Logger(CoreJwksService.name);
   private readonly claves = new Map<string, KeyObject>();
   private expiraEn = 0;
+  private ultimoRefrescoPorFirma = 0;
 
   async verificarToken(token: string): Promise<CoreJwtClaims> {
     const partes = token.split('.');
@@ -74,12 +77,16 @@ export class CoreJwksService {
 
     const datosFirmados = Buffer.from(`${headerB64}.${payloadB64}`);
     const firma = Buffer.from(firmaB64, 'base64url');
-    const firmaValida = verify(
-      'RSA-SHA256',
-      datosFirmados,
-      clavePublica,
-      firma,
-    );
+    let firmaValida = verify('RSA-SHA256', datosFirmados, clavePublica, firma);
+
+    // Si CORE rotó la clave conservando el kid, la copia cacheada rechazaría todo hasta 10 minutos.
+    if (!firmaValida && this.puedeRefrescarPorFirma()) {
+      await this.refrescarJwks();
+      const renovada = this.claves.get(header.kid);
+      if (renovada) {
+        firmaValida = verify('RSA-SHA256', datosFirmados, renovada, firma);
+      }
+    }
 
     if (!firmaValida) {
       throw new UnauthorizedException('Firma del JWT de CORE inválida.');
@@ -96,6 +103,15 @@ export class CoreJwksService {
     }
 
     return claims;
+  }
+
+  private puedeRefrescarPorFirma(): boolean {
+    const ahora = Date.now();
+    if (ahora - this.ultimoRefrescoPorFirma < MIN_REFRESCO_POR_FIRMA_MS) {
+      return false;
+    }
+    this.ultimoRefrescoPorFirma = ahora;
+    return true;
   }
 
   limpiarCache(): void {
