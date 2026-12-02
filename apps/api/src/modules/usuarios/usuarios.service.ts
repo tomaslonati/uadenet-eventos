@@ -31,6 +31,7 @@ export class UsuariosService {
   private readonly logger = new Logger(UsuariosService.name);
   private nombresSedeCache = new Map<string, string>();
   private sedesExpiraEn = 0;
+  private sedesCargaEnCurso?: Promise<void>;
 
   constructor(
     private readonly backofficeClient: BackofficeClient,
@@ -148,24 +149,40 @@ export class UsuariosService {
       return perfil;
     }
     const nombre = await this.nombreDeSede(perfil.sede);
-    return nombre ? { ...perfil, sede: nombre } : perfil;
+    if (nombre) {
+      return { ...perfil, sede: nombre };
+    }
+    return {
+      id: perfil.id,
+      nombre: perfil.nombre,
+      email: perfil.email,
+      rol: perfil.rol,
+    };
   }
 
   private async nombreDeSede(sedeId: string): Promise<string | undefined> {
-    const ahora = Date.now();
-    if (ahora < this.sedesExpiraEn && this.nombresSedeCache.has(sedeId)) {
+    if (Date.now() < this.sedesExpiraEn) {
       return this.nombresSedeCache.get(sedeId);
     }
     if (typeof this.backofficeClient.listarSedes !== 'function') {
       return undefined;
     }
+    this.sedesCargaEnCurso ??= this.refrescarSedes().finally(() => {
+      this.sedesCargaEnCurso = undefined;
+    });
+    await this.sedesCargaEnCurso;
+    return this.nombresSedeCache.get(sedeId);
+  }
+
+  private async refrescarSedes(): Promise<void> {
     try {
       const sedes = await this.backofficeClient.listarSedes();
       this.nombresSedeCache = new Map(sedes.map((s) => [s.id, s.nombre]));
-      this.sedesExpiraEn = ahora + TTL_SEDES_MS;
-      return this.nombresSedeCache.get(sedeId);
-    } catch {
-      return this.nombresSedeCache.get(sedeId);
+      this.sedesExpiraEn = Date.now() + TTL_SEDES_MS;
+    } catch (error) {
+      this.logger.warn(
+        `No se pudieron refrescar las sedes desde Backoffice: ${String(error)}`,
+      );
     }
   }
 }
