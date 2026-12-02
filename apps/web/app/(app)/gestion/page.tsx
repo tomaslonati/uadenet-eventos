@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { ErrorDeCarga } from "@/components/shell/error-de-carga";
 import { Badge } from "@/components/ui/badge";
 import { BotonLink } from "@/components/ui/boton";
 import { BarraCupo, Segmentado } from "@/components/ui/controles";
@@ -39,6 +40,8 @@ export default function Gestion() {
     eventos: catalogo,
     estaInscripto,
     usuario,
+    cargandoDatos,
+    errorCarga,
   } = useSesion();
 
   const [tabGestion, setTabGestion] = useState<TabGestion>("activos");
@@ -128,7 +131,11 @@ export default function Gestion() {
         />
       </div>
 
-      {eventos.length === 0 ? (
+      {catalogo.length === 0 && cargandoDatos ? (
+        <EstadoVacio texto="Cargando eventos desde la API…" />
+      ) : catalogo.length === 0 && errorCarga ? (
+        <ErrorDeCarga que="los eventos" />
+      ) : eventos.length === 0 ? (
         <EstadoVacio
           texto={
             tabGestion === "activos"
