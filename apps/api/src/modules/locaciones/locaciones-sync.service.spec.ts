@@ -1,6 +1,7 @@
 import type * as RepoDb from '@repo/db';
 import type { EspacioBackoffice } from '@repo/contracts';
 
+let backofficeSimulado = false;
 const insertar = jest.fn();
 const actualizar = jest.fn();
 
@@ -12,6 +13,16 @@ jest.mock('@repo/db', () => {
   };
 });
 
+jest.mock('../../common/backoffice/backoffice.client', () => ({
+  ...jest.requireActual<typeof ClienteBackoffice>(
+    '../../common/backoffice/backoffice.client',
+  ),
+  get USA_BACKOFFICE_MOCK() {
+    return backofficeSimulado;
+  },
+}));
+
+import type * as ClienteBackoffice from '../../common/backoffice/backoffice.client';
 import type { BackofficeClient } from '../../common/backoffice/backoffice.client';
 import { LocacionesSyncService } from './locaciones-sync.service';
 
@@ -42,6 +53,7 @@ describe('LocacionesSyncService', () => {
   let service: LocacionesSyncService;
 
   beforeEach(() => {
+    backofficeSimulado = false;
     listarSedes = jest.fn().mockResolvedValue([
       { id: CENTRO, nombre: 'Sede Centro' },
       { id: NORTE, nombre: 'Sede Norte' },
@@ -125,5 +137,14 @@ describe('LocacionesSyncService', () => {
 
     expect(insertar).not.toHaveBeenCalled();
     expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  it('con el Backoffice simulado guarda las locaciones pero no deshabilita las demás', async () => {
+    backofficeSimulado = true;
+
+    await service.sincronizar();
+
+    expect(values).toHaveBeenCalledTimes(1);
+    expect(where).not.toHaveBeenCalled();
   });
 });
