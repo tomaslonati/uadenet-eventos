@@ -282,12 +282,24 @@ describe('AppModule (e2e)', () => {
       status: 'VIGENTE',
     });
 
-    const resInexistente = await request(app.getHttpServer())
+    await request(app.getHttpServer())
       .get(
         '/api/v1/backoffice/internal/v1/rates?rateType=EVENT_REGISTRATION&category=INVALID&at=2026-10-20T12:00:00Z',
       )
+      .expect(400)
+      .expect((res) => {
+        expect(res.body).toMatchObject({
+          status: 400,
+          code: 'VALIDATION_ERROR',
+        });
+      });
+
+    const resSinVigente = await request(app.getHttpServer())
+      .get(
+        '/api/v1/backoffice/internal/v1/rates?rateType=EVENT_REGISTRATION&category=GENERAL&at=2020-01-01T00:00:00Z',
+      )
       .expect(200);
-    expect(resInexistente.body).toEqual({ items: [], nextCursor: null });
+    expect(resSinVigente.body).toEqual({ items: [], nextCursor: null });
   });
 
   it('POST /api/v1/usuarios/me/recargas y GET /api/v1/usuarios/me/movimientos sincronizan billetera con CORE', async () => {

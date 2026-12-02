@@ -1,14 +1,19 @@
+import { Logger } from '@nestjs/common';
 import type { CoreTokenService } from '../core/core-token.service';
 import { BackofficeClient, BackofficeHttpError } from './backoffice.client';
 
 const SEDE_ID = 'a1b2c3d4-0001-4a00-8000-000000000001';
 const SEDE_ID_2 = 'a1b2c3d4-0002-4a00-8000-000000000002';
 
-const respuesta = (cuerpo: unknown, status = 200) =>
+const respuesta = (
+  cuerpo: unknown,
+  status = 200,
+  headersExtra: Record<string, string> = {},
+) =>
   Promise.resolve(
     new Response(JSON.stringify(cuerpo), {
       status,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headersExtra },
     }),
   );
 
@@ -198,6 +203,251 @@ describe('BackofficeClient', () => {
     );
 
     await expect(cliente.listarSedes()).rejects.toThrow();
+  });
+
+  it('tolera null en campos opcionales de sitios, locaciones, tarifas y usuarios (incluyendo roles: null)', async () => {
+    fetchMock
+      .mockReturnValueOnce(
+        respuesta({
+          items: [
+            {
+              siteId: SEDE_ID,
+              code: 'CTR',
+              name: 'Sede Centro',
+              address: null,
+              city: null,
+              province: null,
+              country: null,
+              timezone: null,
+              status: 'ACTIVE',
+              locationCount: null,
+              updatedAt: null,
+            },
+          ],
+          nextCursor: null,
+        }),
+      )
+      .mockReturnValueOnce(
+        respuesta({
+          items: [
+            {
+              locationId: 'b0b0b0b0-0000-4000-8000-000000000001',
+              siteId: SEDE_ID,
+              code: 'C-001',
+              name: 'Auditorio',
+              type: 'SALA_EVENTOS',
+              capacity: 200,
+              building: null,
+              floor: null,
+              accessible: null,
+              eventCapable: true,
+              equipment: null,
+              status: 'ACTIVE',
+            },
+          ],
+          nextCursor: null,
+        }),
+      )
+      .mockReturnValueOnce(
+        respuesta({
+          items: [
+            {
+              rateId: '8f1e2d3c-4b5a-4789-8abc-def123456789',
+              rateType: 'EVENT_REGISTRATION',
+              component: null,
+              category: 'GENERAL',
+              siteId: null,
+              amount: '5500.00',
+              currency: 'ARS',
+              effectiveFrom: '2026-10-01T00:00:00Z',
+              effectiveTo: null,
+              status: 'VIGENTE',
+              createdBy: null,
+              reason: null,
+            },
+          ],
+          nextCursor: null,
+        }),
+      )
+      .mockReturnValueOnce(
+        respuesta({
+          userId: 'u-null',
+          email: 'u.null@uadenet.edu',
+          firstName: 'Sin',
+          lastName: 'Roles',
+          documentId: null,
+          fileNumber: null,
+          type: null,
+          types: null,
+          roles: null,
+          permissions: null,
+          status: null,
+          siteId: null,
+        }),
+      );
+
+    await expect(cliente.listarSedes()).resolves.toEqual([
+      { id: SEDE_ID, nombre: 'Sede Centro' },
+    ]);
+    await expect(
+      cliente.listarEspacios({ aptoEventos: true }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      cliente.tarifaVigente('EVENTO_INSCRIPCION_GENERAL'),
+    ).resolves.toMatchObject({ monto: 5500 });
+    await expect(cliente.obtenerUsuario('u-null')).resolves.toEqual({
+      id: 'u-null',
+      nombre: 'Sin Roles',
+      email: 'u.null@uadenet.edu',
+      rol: 'estudiante',
+    });
+  });
+
+  it('no toma una tarifa de sede específica como si fuera global vigente', async () => {
+    fetchMock.mockReturnValue(
+      respuesta({
+        items: [
+          {
+            rateId: '8f1e2d3c-4b5a-4789-8abc-def123456799',
+            rateType: 'EVENT_REGISTRATION',
+            category: 'GENERAL',
+            siteId: SEDE_ID,
+            amount: '9999.00',
+            currency: 'ARS',
+            effectiveFrom: '2026-10-01T00:00:00Z',
+            effectiveTo: null,
+            status: 'VIGENTE',
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+
+    await expect(
+      cliente.tarifaVigente('EVENTO_INSCRIPCION_GENERAL'),
+    ).resolves.toBeNull();
+  });
+
+  it('obtiene ambas categorías en un solo request con tarifasVigentesEventos', async () => {
+    fetchMock.mockReturnValue(
+      respuesta({
+        items: [
+          {
+            rateId: '8f1e2d3c-4b5a-4789-8abc-def123456700',
+            rateType: 'EVENT_REGISTRATION',
+            category: 'GENERAL',
+            siteId: SEDE_ID,
+            amount: '9999.00',
+            currency: 'ARS',
+            effectiveFrom: '2026-10-01T00:00:00Z',
+            status: 'VIGENTE',
+          },
+          {
+            rateId: '8f1e2d3c-4b5a-4789-8abc-def123456701',
+            rateType: 'EVENT_REGISTRATION',
+            category: 'GENERAL',
+            siteId: null,
+            amount: '5500.00',
+            currency: 'ARS',
+            effectiveFrom: '2026-10-01T00:00:00Z',
+            status: 'VIGENTE',
+          },
+          {
+            rateId: '8f1e2d3c-4b5a-4789-8abc-def123456702',
+            rateType: 'EVENT_REGISTRATION',
+            category: 'SPECIAL',
+            siteId: null,
+            amount: '12500.00',
+            currency: 'ARS',
+            effectiveFrom: '2026-10-01T00:00:00Z',
+            status: 'VIGENTE',
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+
+    const tarifas = await cliente.tarifasVigentesEventos(
+      '2026-10-20T12:00:00Z',
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(tarifas.general?.monto).toBe(5500);
+    expect(tarifas.especial?.monto).toBe(12500);
+    expect(urlPedida()).toMatch(
+      /\/internal\/v1\/rates\?rateType=EVENT_REGISTRATION&at=2026-10-20T12%3A00%3A00Z&limit=100$/,
+    );
+  });
+
+  it('parsea el header Retry-After cuando Backoffice responde 429', async () => {
+    fetchMock.mockReturnValue(
+      respuesta({ code: 'HTTP_429', detail: 'Rate limit exceeded' }, 429, {
+        'Retry-After': '45',
+      }),
+    );
+
+    let capturado: unknown;
+    try {
+      await cliente.listarSedes();
+    } catch (error) {
+      capturado = error;
+    }
+
+    expect(capturado).toBeInstanceOf(BackofficeHttpError);
+    expect((capturado as BackofficeHttpError).status).toBe(429);
+    expect((capturado as BackofficeHttpError).retryAfterSeconds).toBe(45);
+  });
+
+  it('emite warning cuando la paginación supera MAX_PAGINAS con nextCursor pendiente', async () => {
+    const warnSpy = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    try {
+      for (let i = 1; i <= 25; i += 1) {
+        fetchMock.mockReturnValueOnce(
+          respuesta({
+            items: [
+              {
+                siteId: SEDE_ID,
+                code: `S-${i}`,
+                name: `Sede ${i}`,
+                status: 'ACTIVE',
+              },
+            ],
+            nextCursor: `cursor-${i}`,
+          }),
+        );
+      }
+
+      const sedes = await cliente.listarSedes();
+      expect(sedes).toHaveLength(25);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Paginación truncada en /internal/v1/sites'),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('exige token M2M cuando está configurado con BACKOFFICE_BASE_URL real', async () => {
+    await jest.isolateModulesAsync(async () => {
+      jest.doMock('@repo/env', () => ({
+        env: {
+          NODE_ENV: 'production',
+          BACKOFFICE_BASE_URL: 'https://backoffice.example.com/internal/v1',
+        },
+      }));
+      const { BackofficeClient: ClienteReal } =
+        await import('./backoffice.client.js');
+      const instancia = new ClienteReal({
+        obtenerToken: jest.fn().mockResolvedValue(null),
+      } as unknown as CoreTokenService);
+
+      await expect(instancia.listarSedes()).rejects.toThrow(
+        /token de servicio M2M/,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   it('resuelve en memoria sin llamadas HTTP a localhost cuando corre en Vercel serverless sin BACKOFFICE_BASE_URL', async () => {

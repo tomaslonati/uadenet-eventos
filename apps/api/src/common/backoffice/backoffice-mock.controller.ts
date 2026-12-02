@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Controller,
   Get,
-  NotFoundException,
   Param,
   Query,
 } from '@nestjs/common';
@@ -462,7 +461,13 @@ export class BackofficeMockController {
       category !== ('GENERAL' satisfies BackofficeRateCategory) &&
       category !== ('SPECIAL' satisfies BackofficeRateCategory)
     ) {
-      return { items: [], nextCursor: null };
+      throw new BadRequestException({
+        type: 'https://uadenet.local/errors/validation',
+        title: 'Bad Request',
+        status: 400,
+        code: 'VALIDATION_ERROR',
+        detail: 'category debe ser GENERAL o SPECIAL.',
+      });
     }
     return obtenerTarifasMockPaginado({
       rateType,
@@ -476,9 +481,6 @@ export class BackofficeMockController {
 
   @Get('users/:userId')
   usuario(@Param('userId') userId: string): BackofficeUserDetail {
-    if (!userId) {
-      throw new NotFoundException('Usuario no encontrado.');
-    }
     return obtenerUsuarioMockDetalle(userId);
   }
 }
