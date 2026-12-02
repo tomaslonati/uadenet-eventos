@@ -6,7 +6,7 @@
 
 Los valores los tiene quien coordinó la integración con CORE (grupo 10) y Backoffice (grupo 8); no están en el repo:
 
-- `CORE_BASE_URL`, `CORE_CLIENT_ID`, `CORE_CLIENT_SECRET` y `CORE_GATEWAY_SECRET`.
+- `CORE_BASE_URL`, `CORE_CLIENT_ID` y `CORE_CLIENT_SECRET`.
 - `BACKOFFICE_BASE_URL`: el servidor **"CORE real"** del Swagger de Backoffice (`openapi-internas.yaml`), `https://backend-integracion-41b2dbda.up.railway.app/internal/v1`. El otro servidor que publican (`backend-production-e464…`) es su simulador de CORE y solo acepta tokens del simulador: con el CORE real devuelve 401. El cliente le saca el sufijo `/internal/v1` si lo trae, así que sirve con o sin él. Backoffice le da `backoffice:read` y `backoffice:people:read` a `events-service`.
 
 ## 1. Variables en Vercel
@@ -15,10 +15,13 @@ En el proyecto de la API (`uadenet-eventos-api`), dev es el entorno **Preview** 
 
 | Variable | Dev | Prod |
 |---|---|---|
-| `CORE_BASE_URL`, `CORE_CLIENT_ID`, `CORE_CLIENT_SECRET`, `CORE_GATEWAY_SECRET` | los reales | los reales |
+| `CORE_BASE_URL`, `CORE_CLIENT_ID`, `CORE_CLIENT_SECRET` | los reales | los reales |
+| `CORE_GATEWAY_SECRET` | **no definirla** | **no definirla** |
 | `BACKOFFICE_BASE_URL` | la real | la real |
 | `CORE_MOCK_PRIVATE_KEY` | se puede dejar: solo la lee el CORE simulado | no aplica |
-| `DATABASE_URL`, `CRON_SECRET`, `FRONTEND_BASE_URL` | sin cambios (hoy `DATABASE_URL` es la misma en Preview y Production) | sin cambios |
+| `DATABASE_URL`, `CRON_SECRET`, `FRONTEND_BASE_URL` | sin cambios (según el equipo comparten la misma base; los secretos de Vercel no se pueden leer desde el CLI para comprobarlo) | sin cambios |
+
+`CORE_GATEWAY_SECRET` queda sin definir a propósito: el guard también exigiría la firma del gateway en los pedidos con Bearer, y la web no firma, así que rompería el login. Sin el secreto, con CORE real la API rechaza los headers `X-User-*` y solo acepta Bearer.
 
 En el proyecto de la web, `NEXT_PUBLIC_API_URL` de cada entorno apunta a su API. Es una variable de **build**: después de cambiarla hay que redesplegar.
 
