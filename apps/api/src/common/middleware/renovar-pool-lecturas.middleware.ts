@@ -3,7 +3,7 @@ import { reiniciarConexion } from '@repo/db';
 import type { NextFunction, Request, Response } from 'express';
 
 /** Ninguna lectura del módulo debería tardar tanto: si pasa, la conexión a la base está colgada. */
-export const PLAZO_LECTURA_MS = 20_000;
+export const PLAZO_LECTURA_MS = 10_000;
 
 const logger = new Logger('RenovarPoolLecturas');
 
