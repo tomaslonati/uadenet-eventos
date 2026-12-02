@@ -35,7 +35,7 @@ export class UsuariosController {
   obtenerActual(
     @UsuarioActual() usuario: UsuarioAutenticado = USUARIO_DEMO,
   ): Promise<UsuarioBackoffice> {
-    return this.usuariosService.obtenerActual(usuario.id);
+    return this.usuariosService.obtenerActual(usuario);
   }
 
   @Get('me/saldo')

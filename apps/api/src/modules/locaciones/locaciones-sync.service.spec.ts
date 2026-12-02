@@ -30,7 +30,7 @@ const espacio = (
   tipo: 'SALA_EVENTOS',
   capacidad: 100,
   aptoEventos: true,
-  estado: 'ACTIVO',
+  estado: 'ACTIVE',
   ...cambios,
 });
 
@@ -46,13 +46,12 @@ describe('LocacionesSyncService', () => {
       { id: CENTRO, nombre: 'Sede Centro' },
       { id: NORTE, nombre: 'Sede Norte' },
     ]);
-    listarEspacios = jest.fn((sedeId: string) =>
-      Promise.resolve(
-        sedeId === CENTRO
-          ? [espacio('e1', CENTRO, { capacidad: 300 })]
-          : [espacio('e2', NORTE)],
-      ),
-    );
+    listarEspacios = jest
+      .fn()
+      .mockResolvedValue([
+        espacio('e1', CENTRO, { capacidad: 300 }),
+        espacio('e2', NORTE),
+      ]);
     values = jest.fn().mockReturnValue({
       onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
     });
@@ -66,11 +65,11 @@ describe('LocacionesSyncService', () => {
     } as unknown as BackofficeClient);
   });
 
-  it('pide los espacios aptos para eventos de cada sede', async () => {
+  it('pide el listado global de espacios aptos para eventos', async () => {
     await service.sincronizar();
 
-    expect(listarEspacios).toHaveBeenCalledWith(CENTRO, { aptoEventos: true });
-    expect(listarEspacios).toHaveBeenCalledWith(NORTE, { aptoEventos: true });
+    expect(listarSedes).toHaveBeenCalledTimes(1);
+    expect(listarEspacios).toHaveBeenCalledWith({ aptoEventos: true });
   });
 
   it('guarda cada espacio como locación con el nombre de su sede', async () => {
@@ -95,19 +94,14 @@ describe('LocacionesSyncService', () => {
     expect(where).toHaveBeenCalledTimes(1);
   });
 
-  it('descarta espacios inactivos, no aptos o de una sede desconocida', async () => {
-    listarEspacios.mockImplementation((sedeId: string) =>
-      Promise.resolve(
-        sedeId === CENTRO
-          ? [
-              espacio('ok', CENTRO),
-              espacio('inactivo', CENTRO, { estado: 'INACTIVO' }),
-              espacio('no-apto', CENTRO, { aptoEventos: false }),
-              espacio('huerfano', 'a1b2c3d4-0099-4a00-8000-000000000099'),
-            ]
-          : [],
-      ),
-    );
+  it('descarta espacios inactivos, en mantenimiento, no aptos o de una sede desconocida', async () => {
+    listarEspacios.mockResolvedValue([
+      espacio('ok', CENTRO),
+      espacio('inactivo', CENTRO, { estado: 'INACTIVE' }),
+      espacio('mantenimiento', CENTRO, { estado: 'MAINTENANCE' }),
+      espacio('no-apto', CENTRO, { aptoEventos: false }),
+      espacio('huerfano', 'a1b2c3d4-0099-4a00-8000-000000000099'),
+    ]);
 
     await service.sincronizar();
 

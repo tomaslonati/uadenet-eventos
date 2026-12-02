@@ -6,13 +6,14 @@ import { BackofficeClient } from '../../common/backoffice/backoffice.client';
 export const INTERVALO_SYNC_MS = 10 * 60_000;
 
 /**
- * Mantiene la copia local de `locaciones` a partir del catálogo de Backoffice
- * (ADR 0013): lista las sedes y, por cada una, sus espacios aptos para eventos.
+ * Mantiene la copia local de `locaciones` a partir del catálogo BO1 de Backoffice
+ * (ADR 0013): consulta `/internal/v1/sites` y `/internal/v1/locations?eventCapable=true&status=ACTIVE`.
  */
 @Injectable()
 export class LocacionesSyncService implements OnModuleDestroy {
   private readonly logger = new Logger(LocacionesSyncService.name);
   private temporizador?: ReturnType<typeof setInterval>;
+  private syncEnCurso?: Promise<void>;
 
   constructor(private readonly backoffice: BackofficeClient) {}
 
@@ -31,24 +32,35 @@ export class LocacionesSyncService implements OnModuleDestroy {
     }
   }
 
-  async sincronizar(): Promise<void> {
-    try {
-      const sedes = await this.backoffice.listarSedes();
-      const nombreDeSede = new Map(sedes.map((sede) => [sede.id, sede.nombre]));
+  /** Evita disparos simultáneos cuando la tabla local está vacía en serverless. */
+  asegurarSincronizado(): Promise<void> {
+    return this.sincronizar();
+  }
 
-      const espacios = (
-        await Promise.all(
-          sedes.map((sede) =>
-            this.backoffice.listarEspacios(sede.id, { aptoEventos: true }),
-          ),
-        )
-      ).flat();
+  async sincronizar(): Promise<void> {
+    if (this.syncEnCurso) {
+      return this.syncEnCurso;
+    }
+
+    this.syncEnCurso = this.ejecutarSincronizacion().finally(() => {
+      this.syncEnCurso = undefined;
+    });
+    return this.syncEnCurso;
+  }
+
+  private async ejecutarSincronizacion(): Promise<void> {
+    try {
+      const [sedes, espacios] = await Promise.all([
+        this.backoffice.listarSedes(),
+        this.backoffice.listarEspacios({ aptoEventos: true }),
+      ]);
+      const nombreDeSede = new Map(sedes.map((sede) => [sede.id, sede.nombre]));
 
       const filas = espacios
         .filter(
           (espacio) =>
             espacio.aptoEventos &&
-            espacio.estado === 'ACTIVO' &&
+            espacio.estado === 'ACTIVE' &&
             nombreDeSede.has(espacio.sedeId),
         )
         .map((espacio) => ({

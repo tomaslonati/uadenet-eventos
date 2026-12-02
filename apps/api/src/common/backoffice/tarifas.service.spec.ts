@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { TarifaVigente } from '@repo/contracts';
 import type { BackofficeClient } from './backoffice.client';
 import { TarifasService } from './tarifas.service';
@@ -34,16 +34,16 @@ describe('TarifasService', () => {
     } as unknown as BackofficeClient);
   });
 
-  it('consulta el concepto de Backoffice que corresponde a cada categoría', async () => {
+  it('consulta el concepto de Backoffice que corresponde a cada categoría con timestamp ISO', async () => {
     await service.refrescar();
 
     expect(tarifaVigente).toHaveBeenCalledWith(
       'EVENTO_INSCRIPCION_GENERAL',
-      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     );
     expect(tarifaVigente).toHaveBeenCalledWith(
       'EVENTO_INSCRIPCION_ESPECIAL',
-      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     );
   });
 
@@ -90,5 +90,27 @@ describe('TarifasService', () => {
     expect(service.precioDe('general')).toBe(1_800);
     expect(service.precioDe('especial')).toBe(4_500);
     expect(tarifaVigente).toHaveBeenCalledTimes(2);
+  });
+
+  it('reintenta categorías que fallaron y distingue falla de red (503) de tarifa inexistente (409)', async () => {
+    tarifaVigente.mockImplementation((concepto: TarifaVigente['concepto']) =>
+      concepto === 'EVENTO_INSCRIPCION_GENERAL'
+        ? Promise.resolve(tarifa(concepto, 1_800))
+        : Promise.reject(new Error('timeout')),
+    );
+
+    await service.asegurarCargado();
+
+    expect(service.precioDe('general')).toBe(1_800);
+    expect(() => service.exigirPrecio('especial')).toThrow(
+      ServiceUnavailableException,
+    );
+
+    tarifaVigente.mockImplementation((concepto: TarifaVigente['concepto']) =>
+      Promise.resolve(tarifa(concepto, 4_500)),
+    );
+
+    await service.asegurarCargado();
+    expect(service.exigirPrecio('especial')).toBe(4_500);
   });
 });

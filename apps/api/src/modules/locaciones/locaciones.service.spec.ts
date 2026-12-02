@@ -11,10 +11,12 @@ jest.mock('@repo/db', () => {
 });
 
 import type { BackofficeClient } from '../../common/backoffice/backoffice.client';
+import type { LocacionesSyncService } from './locaciones-sync.service';
 import { LocacionesService } from './locaciones.service';
 
 describe('LocacionesService', () => {
   let listarSedesMock: jest.Mock;
+  let asegurarSincronizadoMock: jest.Mock;
   let service: LocacionesService;
 
   beforeEach(() => {
@@ -22,9 +24,15 @@ describe('LocacionesService', () => {
       { id: 's1', nombre: 'Sede Centro' },
       { id: 's2', nombre: 'Sede Norte' },
     ]);
-    service = new LocacionesService({
-      listarSedes: listarSedesMock,
-    } as unknown as BackofficeClient);
+    asegurarSincronizadoMock = jest.fn().mockResolvedValue(undefined);
+    service = new LocacionesService(
+      {
+        listarSedes: listarSedesMock,
+      } as unknown as BackofficeClient,
+      {
+        asegurarSincronizado: asegurarSincronizadoMock,
+      } as unknown as LocacionesSyncService,
+    );
     seleccionar.mockReset();
   });
 
@@ -38,6 +46,23 @@ describe('LocacionesService', () => {
     });
 
     await expect(service.listar()).resolves.toEqual(filas);
+    expect(asegurarSincronizadoMock).not.toHaveBeenCalled();
+  });
+
+  it('sincroniza desde Backoffice si el catálogo local está vacío', async () => {
+    const sincronizadas = [
+      { id: 'l1', nombre: 'Aula Magna', sede: 'Sede Centro', capacidad: 100 },
+    ];
+    seleccionar
+      .mockReturnValueOnce({
+        from: () => ({ orderBy: () => Promise.resolve([]) }),
+      })
+      .mockReturnValueOnce({
+        from: () => ({ orderBy: () => Promise.resolve(sincronizadas) }),
+      });
+
+    await expect(service.listar()).resolves.toEqual(sincronizadas);
+    expect(asegurarSincronizadoMock).toHaveBeenCalledTimes(1);
   });
 
   it('lista las sedes consumiendo BackofficeClient', async () => {
