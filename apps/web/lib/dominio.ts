@@ -173,9 +173,9 @@ export function filtrarEventos(
 ): Evento[] {
   switch (filtro) {
     case "Gratuitos":
-      return eventos.filter((evento) => !evento.precio);
+      return eventos.filter((evento) => !evento.esPago);
     case "Arancelados":
-      return eventos.filter((evento) => evento.precio > 0);
+      return eventos.filter((evento) => evento.esPago);
     case "Con cupo disponible":
       return eventos.filter((evento) => evento.inscriptos < evento.cupo);
     default:
