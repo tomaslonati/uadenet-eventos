@@ -7,18 +7,18 @@
 Los valores los tiene quien coordinó la integración con CORE (grupo 10) y Backoffice (grupo 8); no están en el repo:
 
 - `CORE_BASE_URL`, `CORE_CLIENT_ID`, `CORE_CLIENT_SECRET` y `CORE_GATEWAY_SECRET`.
-- `BACKOFFICE_BASE_URL`: la base del Backoffice real. El cliente le saca el sufijo `/internal/v1` si lo trae, así que sirve con o sin él.
+- `BACKOFFICE_BASE_URL`: el servidor **"CORE real"** del Swagger de Backoffice (`openapi-internas.yaml`), `https://backend-integracion-41b2dbda.up.railway.app/internal/v1`. El otro servidor que publican (`backend-production-e464…`) es su simulador de CORE y solo acepta tokens del simulador: con el CORE real devuelve 401. El cliente le saca el sufijo `/internal/v1` si lo trae, así que sirve con o sin él. Backoffice le da `backoffice:read` y `backoffice:people:read` a `events-service`.
 
 ## 1. Variables en Vercel
 
-En el proyecto de la API, **entornos dev y prod con los mismos valores**:
+En el proyecto de la API (`uadenet-eventos-api`), dev es el entorno **Preview** y prod es **Production**; los dos con los mismos valores:
 
 | Variable | Dev | Prod |
 |---|---|---|
 | `CORE_BASE_URL`, `CORE_CLIENT_ID`, `CORE_CLIENT_SECRET`, `CORE_GATEWAY_SECRET` | los reales | los reales |
 | `BACKOFFICE_BASE_URL` | la real | la real |
-| `CORE_MOCK_PRIVATE_KEY` | **borrarla** | no aplica |
-| `DATABASE_URL`, `CRON_SECRET`, `FRONTEND_BASE_URL` | sin cambios | sin cambios |
+| `CORE_MOCK_PRIVATE_KEY` | se puede dejar: solo la lee el CORE simulado | no aplica |
+| `DATABASE_URL`, `CRON_SECRET`, `FRONTEND_BASE_URL` | sin cambios (hoy `DATABASE_URL` es la misma en Preview y Production) | sin cambios |
 
 En el proyecto de la web, `NEXT_PUBLIC_API_URL` de cada entorno apunta a su API. Es una variable de **build**: después de cambiarla hay que redesplegar.
 

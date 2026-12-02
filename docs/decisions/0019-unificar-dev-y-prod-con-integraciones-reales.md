@@ -8,7 +8,7 @@
 3. **Unificar:** dev y prod con CORE y Backoffice reales. Elegida.
 
 **Decisión:**
-- Los dos proyectos de Vercel (dev y prod) definen las mismas variables de integración: `CORE_BASE_URL`, `BACKOFFICE_BASE_URL`, `CORE_CLIENT_ID`, `CORE_CLIENT_SECRET` y `CORE_GATEWAY_SECRET`. Se saca `CORE_MOCK_PRIVATE_KEY` de dev, que solo sirve para el CORE simulado.
+- Los dos proyectos de Vercel (dev y prod) definen las mismas variables de integración: `CORE_BASE_URL`, `BACKOFFICE_BASE_URL`, `CORE_CLIENT_ID`, `CORE_CLIENT_SECRET` y `CORE_GATEWAY_SECRET`. `BACKOFFICE_BASE_URL` apunta al servidor de Backoffice que valida tokens del CORE real (el de integración), no a su simulador. `CORE_MOCK_PRIVATE_KEY` queda inerte con el CORE real.
 - El mock de CORE y de Backoffice sigue en el código, pero queda para local y tests: no se usa en ningún entorno desplegado.
 - El sync de locaciones no deshabilita nada cuando corre contra el Backoffice simulado (`USA_BACKOFFICE_MOCK`). Cierra el caso de alguien que levanta la API en local con el `.env` por defecto y `DATABASE_URL` apuntando al Supabase compartido.
 - Se limpian de la base compartida las filas de origen simulado: locaciones `b0b0b0b0-…`, usuarios `seed-*` y los eventos e inscripciones de demo que las referencian. Se avisa en el grupo antes de correrlo (ver `AGENTS.md`).
