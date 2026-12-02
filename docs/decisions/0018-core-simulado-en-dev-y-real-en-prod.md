@@ -1,5 +1,7 @@
 # ADR 0018 — CORE simulado en dev, CORE real en prod
 
+> **Superado en parte por ADR 0019**: dev y prod pasaron a usar CORE y Backoffice reales. Sigue vigente cómo se elige el mock por la URL y que se usa en local y tests.
+
 **Contexto:** el CORE del grupo 10 no estaba respondiendo bien (logins y billeteras intermitentes) y la entrega 2 admite integraciones mockeadas. Dev se usa para probar y demostrar, así que no puede depender de un servicio caído; prod sí tiene que hablar con el CORE real.
 
 **Opciones consideradas:**
