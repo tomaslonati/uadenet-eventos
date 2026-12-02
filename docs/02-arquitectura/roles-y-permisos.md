@@ -38,6 +38,7 @@ Un administrativo sin el permiso explícito `campus-events:manage` igual lo pasa
 | `GET /asistencia?eventoId=` | | ✅ | ✅ |
 | `POST /asistencia`, `DELETE /asistencia/:inscripcionId` | | ✅ | ✅ |
 | `GET /usuarios/me`, `/me/saldo`, `/me/movimientos`, `/me/notificaciones`, `POST /usuarios/me/recargas` | ✅ (los propios) | ✅ | |
+| `GET /usuarios/:id` (perfil de otra persona, desde Backoffice) | | ✅ | |
 | `GET /locaciones`, `/sedes`, `/tarifas` | ✅ | ✅ | |
 
 Reglas que no dependen del perfil:
