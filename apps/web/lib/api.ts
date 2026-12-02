@@ -461,6 +461,7 @@ export type NotificacionApi = {
   title: string;
   message: string;
   actionUrl: string | null;
+  sourceModule: string;
   readAt: string | null;
   createdAt: string;
 };
@@ -473,7 +474,8 @@ export async function fetchNotificacionesApi(
   });
   if (!res.ok) return [];
   const data = (await res.json()) as { items?: NotificacionApi[] };
-  return data.items ?? [];
+  // La campanita de CORE es de todos los módulos (comedor, biblioteca…): acá solo los de eventos.
+  return (data.items ?? []).filter((aviso) => aviso.sourceModule === "events");
 }
 
 export async function fetchLocacionesApi(
