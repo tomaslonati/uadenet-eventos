@@ -21,6 +21,7 @@ const ETIQUETA_CONCEPTO: Record<string, string> = {
   EVENT_REGISTRATION: "Inscripción a evento académico",
   REFUND: "Reintegro de operación",
   DINING_RESERVATION: "Reserva de comedor",
+  DINING_PURCHASE: "Compra en comedor",
   STORE_PURCHASE: "Compra en tienda universitaria",
   LIBRARY_FINE: "Arancel de biblioteca",
   SCHOLARSHIP: "Beca institucional",
@@ -29,13 +30,8 @@ const ETIQUETA_CONCEPTO: Record<string, string> = {
 };
 
 export default function Cuenta() {
-  const {
-    saldo,
-    usuario,
-    accessToken,
-    refrescarSaldo,
-    mostrarToast,
-  } = useSesion();
+  const { saldo, usuario, accessToken, refrescarSaldo, mostrarToast } =
+    useSesion();
   const [movimientos, setMovimientos] = useState<MovimientoWalletApi[]>([]);
   const [cargando, setCargando] = useState(true);
   const [montoElegido, setMontoElegido] = useState<number>(MONTOS_RECARGA[0]!);
@@ -70,7 +66,9 @@ export default function Cuenta() {
     try {
       await recargarSaldoApi(montoElegido, accessToken);
       await Promise.all([refrescarSaldo(), recargarMovimientos()]);
-      mostrarToast(`Se acreditaron ${pesos(montoElegido)} en tu billetera CORE.`);
+      mostrarToast(
+        `Se acreditaron ${pesos(montoElegido)} en tu billetera CORE.`,
+      );
     } catch (err) {
       mostrarToast(
         err instanceof Error
@@ -119,7 +117,8 @@ export default function Cuenta() {
           ) : (
             <div className={estilos.lista}>
               {movimientos.map((tx) => {
-                const esIngreso = tx.type === "CREDIT" || tx.type === "REVERSAL";
+                const esIngreso =
+                  tx.type === "CREDIT" || tx.type === "REVERSAL";
                 const montoNum = Number.parseFloat(tx.amount) || 0;
                 const fechaIso = tx.createdAt.slice(0, 10);
                 return (
