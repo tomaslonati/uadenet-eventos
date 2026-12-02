@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type {
   CoreNotificationsPage,
   UsuarioBackoffice,
@@ -6,24 +12,64 @@ import type {
   WalletTransaction,
   WalletTransactionsPage,
 } from '@repo/contracts';
-import { BackofficeClient } from '../../common/backoffice/backoffice.client';
+import {
+  BackofficeClient,
+  BackofficeHttpError,
+} from '../../common/backoffice/backoffice.client';
 import { NotificacionesService } from '../../common/core/notificaciones.service';
 import { SaldoService } from '../../common/core/saldo.service';
-import { USUARIO_DEMO_ID } from '../../common/usuario-demo';
+import {
+  USUARIO_DEMO,
+  USUARIO_DEMO_ID,
+  type UsuarioAutenticado,
+} from '../../common/usuario-demo';
+
+const TTL_SEDES_MS = 10 * 60_000;
 
 @Injectable()
 export class UsuariosService {
+  private readonly logger = new Logger(UsuariosService.name);
+  private nombresSedeCache = new Map<string, string>();
+  private sedesExpiraEn = 0;
+
   constructor(
     private readonly backofficeClient: BackofficeClient,
     @Optional() private readonly saldoService?: SaldoService,
     @Optional() private readonly notificacionesService?: NotificacionesService,
   ) {}
 
-  /** Obtiene los datos del usuario actualmente autenticado desde Backoffice Administrativo. */
+  /**
+   * Obtiene los datos del usuario actualmente autenticado desde Backoffice Administrativo.
+   * Si Backoffice no tiene el perfil o no responde, usa la identidad verificada del JWT
+   * como respaldo para no bloquear la sesión en el portal.
+   */
   async obtenerActual(
-    usuarioId: string = USUARIO_DEMO_ID,
+    usuario: string | UsuarioAutenticado = USUARIO_DEMO_ID,
   ): Promise<UsuarioBackoffice> {
-    return this.backofficeClient.obtenerUsuario(usuarioId);
+    const usuarioId = typeof usuario === 'string' ? usuario : usuario.id;
+    try {
+      const perfil = await this.backofficeClient.obtenerUsuario(usuarioId);
+      return await this.enriquecerSede(perfil);
+    } catch (error) {
+      const respaldo =
+        typeof usuario !== 'string'
+          ? usuario
+          : usuarioId === USUARIO_DEMO_ID
+            ? USUARIO_DEMO
+            : null;
+      if (!respaldo) {
+        throw error;
+      }
+      this.logger.warn(
+        `No se pudo obtener el perfil de ${usuarioId} en Backoffice; usando claims del JWT: ${String(error)}`,
+      );
+      return {
+        id: respaldo.id,
+        nombre: respaldo.nombre,
+        email: respaldo.email,
+        rol: respaldo.rol,
+      };
+    }
   }
 
   /** Consulta el saldo institucional del usuario autenticado en CORE (`GET /api/v1/wallets/me`). */
@@ -81,6 +127,45 @@ export class UsuariosService {
 
   /** Obtiene los datos de cualquier usuario por su id desde Backoffice Administrativo. */
   async obtener(id: string): Promise<UsuarioBackoffice> {
-    return this.backofficeClient.obtenerUsuario(id);
+    try {
+      const perfil = await this.backofficeClient.obtenerUsuario(id);
+      return await this.enriquecerSede(perfil);
+    } catch (error) {
+      if (
+        error instanceof BackofficeHttpError &&
+        (error.status === 404 || error.status === 400)
+      ) {
+        throw new NotFoundException('El usuario no existe en Backoffice.');
+      }
+      throw error;
+    }
+  }
+
+  private async enriquecerSede(
+    perfil: UsuarioBackoffice,
+  ): Promise<UsuarioBackoffice> {
+    if (!perfil.sede) {
+      return perfil;
+    }
+    const nombre = await this.nombreDeSede(perfil.sede);
+    return nombre ? { ...perfil, sede: nombre } : perfil;
+  }
+
+  private async nombreDeSede(sedeId: string): Promise<string | undefined> {
+    const ahora = Date.now();
+    if (ahora < this.sedesExpiraEn && this.nombresSedeCache.has(sedeId)) {
+      return this.nombresSedeCache.get(sedeId);
+    }
+    if (typeof this.backofficeClient.listarSedes !== 'function') {
+      return undefined;
+    }
+    try {
+      const sedes = await this.backofficeClient.listarSedes();
+      this.nombresSedeCache = new Map(sedes.map((s) => [s.id, s.nombre]));
+      this.sedesExpiraEn = ahora + TTL_SEDES_MS;
+      return this.nombresSedeCache.get(sedeId);
+    } catch {
+      return this.nombresSedeCache.get(sedeId);
+    }
   }
 }
