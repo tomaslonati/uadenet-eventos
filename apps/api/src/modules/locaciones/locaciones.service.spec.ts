@@ -38,8 +38,20 @@ describe('LocacionesService', () => {
 
   it('lista las locaciones ordenadas por nombre', async () => {
     const filas = [
-      { id: 'l1', nombre: 'Aula Magna', sede: 'Centro', capacidad: 100 },
-      { id: 'l2', nombre: 'Salón de Actos', sede: 'Norte', capacidad: 120 },
+      {
+        id: 'l1',
+        nombre: 'Aula Magna',
+        sede: 'Centro',
+        capacidad: 100,
+        aptoEventos: true,
+      },
+      {
+        id: 'l2',
+        nombre: 'Salón de Actos',
+        sede: 'Norte',
+        capacidad: 120,
+        aptoEventos: false,
+      },
     ];
     seleccionar.mockReturnValue({
       from: () => ({ orderBy: () => Promise.resolve(filas) }),
@@ -62,6 +74,29 @@ describe('LocacionesService', () => {
       });
 
     await expect(service.listar()).resolves.toEqual(sincronizadas);
+    expect(asegurarSincronizadoMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sincroniza si hay locaciones pero ninguna está apta para eventos', async () => {
+    const deshabilitadas = [
+      {
+        id: 'l1',
+        nombre: 'Aula Magna',
+        sede: 'Sede Centro',
+        capacidad: 100,
+        aptoEventos: false,
+      },
+    ];
+    const habilitadas = [{ ...deshabilitadas[0]!, aptoEventos: true }];
+    seleccionar
+      .mockReturnValueOnce({
+        from: () => ({ orderBy: () => Promise.resolve(deshabilitadas) }),
+      })
+      .mockReturnValueOnce({
+        from: () => ({ orderBy: () => Promise.resolve(habilitadas) }),
+      });
+
+    await expect(service.listar()).resolves.toEqual(habilitadas);
     expect(asegurarSincronizadoMock).toHaveBeenCalledTimes(1);
   });
 

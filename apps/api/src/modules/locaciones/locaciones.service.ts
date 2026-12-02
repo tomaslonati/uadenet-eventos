@@ -23,7 +23,8 @@ export class LocacionesService {
       .from(locaciones)
       .orderBy(locaciones.nombre);
 
-    if (existentes.length === 0 && this.syncService) {
+    // En Vercel el sync por temporizador no corre y el cron diario solo corre en prod: sin ninguna locación apta (tabla vacía o toda deshabilitada) se sincroniza acá.
+    if (!existentes.some((fila) => fila.aptoEventos) && this.syncService) {
       await this.syncService.asegurarSincronizado();
       return db.select().from(locaciones).orderBy(locaciones.nombre);
     }
