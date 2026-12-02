@@ -65,9 +65,25 @@ describe('LocacionesService', () => {
     expect(asegurarSincronizadoMock).toHaveBeenCalledTimes(1);
   });
 
-  it('lista las sedes consumiendo BackofficeClient', async () => {
-    const sedes = await service.listarSedes();
-    expect(sedes).toHaveLength(2);
-    expect(listarSedesMock).toHaveBeenCalledTimes(1);
+  it('lista las sedes consumiendo BackofficeClient y cachea por TTL deduplicando llamadas concurrentes', async () => {
+    jest.useFakeTimers();
+    try {
+      const [primera, segunda] = await Promise.all([
+        service.listarSedes(),
+        service.listarSedes(),
+      ]);
+      const tercera = await service.listarSedes();
+
+      expect(primera).toHaveLength(2);
+      expect(segunda).toHaveLength(2);
+      expect(tercera).toHaveLength(2);
+      expect(listarSedesMock).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(10 * 60_000);
+      await service.listarSedes();
+      expect(listarSedesMock).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
