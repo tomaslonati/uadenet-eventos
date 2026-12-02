@@ -30,22 +30,22 @@ La integración completa con CORE está implementada de punta a punta en `apps/a
 ## 2. Backoffice Administrativo
 
 ### Situación actual
-Toda la integración con Backoffice Administrativo está implementada y tipada punto a punto en `BackofficeClient` (`apps/api/src/common/backoffice/backoffice.client.ts`), autenticada con el token de servicio M2M de `CoreTokenService` y validada con `@repo/contracts/src/backoffice.schema.ts`. Cuando `BACKOFFICE_BASE_URL` no está configurada, `BackofficeMockController` sirve los contratos localmente.
+La integración con Backoffice Administrativo está alineada al contrato oficial BO1 de lecturas internas (`/internal/v1/*`, `openapi-internas.yaml` en `https://frontend-production-d79fc.up.railway.app/docs/swagger-ui/index.html`) en `BackofficeClient` (`apps/api/src/common/backoffice/backoffice.client.ts`), autenticada con el token de servicio M2M de `CoreTokenService` (permisos `backoffice:read` y `backoffice:people:read`) y validada con `@repo/contracts/src/backoffice.schema.ts`. Cuando `BACKOFFICE_BASE_URL` no está configurada (o `NODE_ENV=test`), `BackofficeMockController` sirve el mismo contrato BO1 paginado localmente (`/api/v1/backoffice/internal/v1/*`). Falta ejecutar la prueba integrada en vivo contra `BACKOFFICE_BASE_URL` real con token M2M del CORE real.
 
-### Endpoints implementados y consumidos
+### Endpoints implementados y consumidos (BO1)
 1. **Listado de Sedes**:
-   - `GET /api/v1/backoffice/sedes`
-   - Expuesto en nuestro backend en `GET /api/v1/sedes` a través de `SedesController`.
-2. **Espacios por Sede**:
-   - `GET /api/v1/backoffice/sedes/{sedeId}/espacios?aptoEventos=true`
-   - `LocacionesSyncService` sincroniza periódicamente los espacios activos y aptos para eventos de cada sede en la tabla `locaciones`.
+   - `GET /internal/v1/sites?status=ACTIVE&limit=100` (paginado por cursor `{ items, nextCursor }`)
+   - Mapea `siteId` / `name` y se expone en nuestro backend en `GET /api/v1/sedes` a través de `SedesController`.
+2. **Espacios aptos para Eventos**:
+   - `GET /internal/v1/locations?status=ACTIVE&eventCapable=true&limit=100` (listado global paginado por cursor)
+   - `LocacionesSyncService` cruza `siteId` contra las sedes activas, sincroniza los espacios activos (`status === 'ACTIVE'` y `eventCapable === true`) en la tabla `locaciones`, y se dispara también en frío si la tabla local está vacía (`LocacionesService.listar`).
 3. **Tarifas Vigentes**:
-   - `GET /api/v1/backoffice/tarifas/vigente?concepto={concepto}&fecha={YYYY-MM-DD}`
-   - Conceptos: `general` $\to$ `EVENTO_INSCRIPCION_GENERAL` y `especial` $\to$ `EVENTO_INSCRIPCION_ESPECIAL`.
-   - `TarifasService` mantiene caché en memoria con polling periódico (ADR 0014).
+   - `GET /internal/v1/rates?rateType=EVENT_REGISTRATION&category={GENERAL|SPECIAL}&at={ISO}&limit=100`
+   - `general` $\to$ `GENERAL`, `especial` $\to$ `SPECIAL`; `amount` viaja como string decimal y una ausencia de tarifa vigente devuelve `items: []` (200 OK).
+   - `TarifasService` mantiene caché en memoria con polling periódico en proceso largo y TTL de 5 minutos en serverless (ADR 0014), distinguiendo falta de tarifa (`409`) de error de red (`503`).
 4. **Datos del Usuario Logueado / Consulta de Usuarios**:
-   - `GET /api/v1/backoffice/usuarios/{id}`
-   - Consumido por `UsuariosService` y expuesto en `GET /api/v1/usuarios/me` (tomando el `sub` del JWT validado por `CoreJwtGuard`) y `GET /api/v1/usuarios/:id`.
+   - `GET /internal/v1/users/{userId}` (requiere permiso `backoffice:people:read` en el token M2M).
+   - Consumido por `UsuariosService` y expuesto en `GET /api/v1/usuarios/me` (con respaldo a los claims del JWT ante falla/404) y `GET /api/v1/usuarios/:id`.
 
 ---
 
@@ -73,7 +73,7 @@ Estado al 10/11/2026. Nada de esto bloquea la demo contra el CORE simulado; sí 
 | CORE | Saldo en las billeteras de prueba (o habilitar la acreditación de prueba) | El flujo pago y los reembolsos no se pueden probar contra el CORE real, solo contra el simulado |
 | CORE | Semántica de reintento de una reversa y derivación de la `Idempotency-Key` | Hoy cada intento usa una clave nueva y la seguridad contra el doble reembolso depende de `conciliarPorReferencia`; con una clave derivada del `transactionId` sería más simple |
 | Analítica | Confirmar que esperan `evento.modificado` y `evento.cancelado` | Sin confirmar, sus métricas de frecuencia/presentismo no descuentan eventos cancelados |
-| Backoffice | URL real (`BACKOFFICE_BASE_URL`) y usuarios de prueba registrados allá | Hoy sedes, locaciones, tarifas y perfiles salen de un Backoffice simulado en nuestra propia API, en dev y en prod |
+| Backoffice | Activar `BACKOFFICE_BASE_URL` junto con `CORE_BASE_URL` real y correr prueba integrada end-to-end | El contrato ya está alineado al Swagger BO1 (`/internal/v1/*`), pero sigue corriendo contra `BackofficeMockController` hasta validar en vivo y definir la transición en la tabla compartida `locaciones` entre `dev` y `prod` |
 | Interno | Definir `CRON_SECRET` en Vercel (proyecto de la API, entorno Production) y mergear a `main` | El recordatorio (HU7) y la sincronización de locaciones los dispara un cron diario de Vercel ([ADR 0016](../decisions/0016-cron-diario-de-vercel.md)), implementado. Vercel solo ejecuta crons en producción y el endpoint rechaza todo mientras no exista el secreto |
 | Interno | La caché de tarifas en Vercel | Es por instancia y se carga en el arranque (`asegurarCargado`): un cambio de tarifa en Backoffice llega recién cuando la instancia se recicla. El cron no lo resuelve; si importa, la alternativa es consultar la tarifa en cada cobro |
 | Interno | Aplicar la migration `0003` en Supabase ([`../04-guias/aplicar-migraciones.md`](../04-guias/aplicar-migraciones.md)) | La API con la gestión de eventos falla en cada consulta de eventos hasta que se aplique |
