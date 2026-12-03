@@ -227,53 +227,79 @@ describe('AppModule (e2e)', () => {
       });
   });
 
-  it('GET /api/v1/backoffice/sedes/:sedeId/espacios?aptoEventos=true filtra espacios por sede', async () => {
+  it('GET /api/v1/backoffice/internal/v1/locations?eventCapable=true filtra espacios por sede', async () => {
     const sedeCentroId = 'a1b2c3d4-0001-4a00-8000-000000000001';
     const res = await request(app.getHttpServer())
-      .get(`/api/v1/backoffice/sedes/${sedeCentroId}/espacios?aptoEventos=true`)
-      .expect(200);
-
-    const body = res.body as Array<{
-      sedeId: string;
-      aptoEventos: boolean;
-      estado: string;
-    }>;
-    expect(body.length).toBeGreaterThan(0);
-    expect(body.every((e) => e.sedeId === sedeCentroId && e.aptoEventos)).toBe(
-      true,
-    );
-  });
-
-  it('GET /api/v1/backoffice/tarifas/vigente devuelve la tarifa vigente por concepto y fecha', async () => {
-    const resGeneral = await request(app.getHttpServer())
       .get(
-        '/api/v1/backoffice/tarifas/vigente?concepto=EVENTO_INSCRIPCION_GENERAL&fecha=2026-10-20',
+        `/api/v1/backoffice/internal/v1/locations?siteId=${sedeCentroId}&eventCapable=true`,
       )
       .expect(200);
 
-    expect(resGeneral.body).toMatchObject({
-      concepto: 'EVENTO_INSCRIPCION_GENERAL',
-      monto: 5500,
-      moneda: 'ARS',
+    const body = res.body as {
+      items: Array<{
+        siteId: string;
+        eventCapable: boolean;
+        status: string;
+      }>;
+      nextCursor: string | null;
+    };
+    expect(body.items.length).toBeGreaterThan(0);
+    expect(
+      body.items.every((e) => e.siteId === sedeCentroId && e.eventCapable),
+    ).toBe(true);
+  });
+
+  it('GET /api/v1/backoffice/internal/v1/rates devuelve la tarifa vigente en el formato BO1', async () => {
+    const resGeneral = await request(app.getHttpServer())
+      .get(
+        '/api/v1/backoffice/internal/v1/rates?rateType=EVENT_REGISTRATION&category=GENERAL&at=2026-10-20T12:00:00Z',
+      )
+      .expect(200);
+
+    expect(
+      (resGeneral.body as { items: Array<Record<string, unknown>> }).items[0],
+    ).toMatchObject({
+      rateType: 'EVENT_REGISTRATION',
+      category: 'GENERAL',
+      amount: '5500.00',
+      currency: 'ARS',
+      status: 'VIGENTE',
     });
 
     const resEspecial = await request(app.getHttpServer())
       .get(
-        '/api/v1/backoffice/tarifas/vigente?concepto=EVENTO_INSCRIPCION_ESPECIAL&fecha=2026-10-20',
+        '/api/v1/backoffice/internal/v1/rates?rateType=EVENT_REGISTRATION&category=SPECIAL&at=2026-10-20T12:00:00Z',
       )
       .expect(200);
 
-    expect(resEspecial.body).toMatchObject({
-      concepto: 'EVENTO_INSCRIPCION_ESPECIAL',
-      monto: 12500,
-      moneda: 'ARS',
+    expect(
+      (resEspecial.body as { items: Array<Record<string, unknown>> }).items[0],
+    ).toMatchObject({
+      rateType: 'EVENT_REGISTRATION',
+      category: 'SPECIAL',
+      amount: '12500.00',
+      currency: 'ARS',
+      status: 'VIGENTE',
     });
 
     await request(app.getHttpServer())
       .get(
-        '/api/v1/backoffice/tarifas/vigente?concepto=CONCEPTO_INVALIDO&fecha=2026-10-20',
+        '/api/v1/backoffice/internal/v1/rates?rateType=EVENT_REGISTRATION&category=INVALID&at=2026-10-20T12:00:00Z',
       )
-      .expect(404);
+      .expect(400)
+      .expect((res) => {
+        expect(res.body).toMatchObject({
+          status: 400,
+          code: 'VALIDATION_ERROR',
+        });
+      });
+
+    const resSinVigente = await request(app.getHttpServer())
+      .get(
+        '/api/v1/backoffice/internal/v1/rates?rateType=EVENT_REGISTRATION&category=GENERAL&at=2020-01-01T00:00:00Z',
+      )
+      .expect(200);
+    expect(resSinVigente.body).toEqual({ items: [], nextCursor: null });
   });
 
   it('POST /api/v1/usuarios/me/recargas y GET /api/v1/usuarios/me/movimientos sincronizan billetera con CORE', async () => {

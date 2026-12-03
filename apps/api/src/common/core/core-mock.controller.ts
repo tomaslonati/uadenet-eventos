@@ -318,6 +318,8 @@ export class CoreMockController {
           'wallet:debit:any',
           'notifications:write',
           'webhooks:manage',
+          'backoffice:read',
+          'backoffice:people:read',
         ],
       },
       900,

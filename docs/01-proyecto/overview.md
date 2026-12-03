@@ -26,7 +26,7 @@ Este módulo integra con:
 - **CORE** — autenticación (valida token que emite CORE), notificaciones, descuento/consulta de saldo institucional.
 - **Analítica Institucional** — consume eventos que emitimos (frecuencia, concurrencia, presentismo).
 - **Portal del Estudiante / Portal del Docente** — reciben notificaciones nuestras con link al detalle del evento.
-- **Backoffice Administrativo** — dueño del catálogo de sedes y espacios, de las tarifas de inscripción y de los datos del usuario. Consultamos directo, con el token de servicio de CORE (ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md), que revierte el ADR 0012). Mientras no tengamos su URL real, la API sirve un Backoffice simulado.
+- **Backoffice Administrativo** — dueño del catálogo de sedes y espacios, de las tarifas de inscripción y de los datos del usuario. Consultamos directo, con el token de servicio de CORE (ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md), que revierte el ADR 0012). En dev ya corre contra su servidor real de integración; en prod falta cargar `BACKOFFICE_BASE_URL` (ADR 0019). Sin esa URL (local y tests) la API sirve un Backoffice simulado.
 
 El estado de estos contratos (definido / en negociación / pendiente) se trackea en [`../02-arquitectura/integraciones.md`](../02-arquitectura/integraciones.md).
 

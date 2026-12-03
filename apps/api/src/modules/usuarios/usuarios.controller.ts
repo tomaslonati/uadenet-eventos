@@ -12,6 +12,7 @@ import type {
   WalletTransaction,
   WalletTransactionsPage,
 } from '@repo/contracts';
+import { RequierePermiso } from '../../common/decorators/requiere-permiso.decorator';
 import { UsuarioActual } from '../../common/decorators/usuario-actual.decorator';
 import { CoreJwtGuard } from '../../common/guards/core-jwt.guard';
 import {
@@ -35,7 +36,7 @@ export class UsuariosController {
   obtenerActual(
     @UsuarioActual() usuario: UsuarioAutenticado = USUARIO_DEMO,
   ): Promise<UsuarioBackoffice> {
-    return this.usuariosService.obtenerActual(usuario.id);
+    return this.usuariosService.obtenerActual(usuario);
   }
 
   @Get('me/saldo')
@@ -91,6 +92,7 @@ export class UsuariosController {
   }
 
   @Get(':id')
+  @RequierePermiso('campus-events:manage')
   @ApiOkResponse({
     description:
       'Datos de un usuario por id obtenidos desde Backoffice Administrativo',

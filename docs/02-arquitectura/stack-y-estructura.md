@@ -121,7 +121,9 @@ uadenet-eventos/
 
 Estilos: CSS Modules con los tokens en `app/globals.css` — ver ADR 0010 y `../03-diseno/sistema-diseno.md`.
 
-Datos: las pantallas leen de `apps/api` a través de `lib/api.ts`, que también adapta lo que devuelve la API (fechas ISO, descripción con tipo y disertante) a los tipos que usan las vistas. `lib/sesion.tsx` carga eventos, inscripciones, locaciones, tarifas y saldo una vez por sesión y los comparte; las acciones que cambian datos (inscribirse, crear, editar, cancelar) recargan ese estado al terminar.
+Datos: las pantallas leen de `apps/api` a través de `lib/api.ts`, que también adapta lo que devuelve la API (fechas ISO, descripción con tipo y disertante) a los tipos que usan las vistas. `lib/sesion.tsx` carga eventos, inscripciones, locaciones, tarifas y saldo una vez por sesión y los comparte; las acciones que cambian datos (inscribirse, crear, editar, cancelar) recargan ese estado al terminar. El token de CORE dura 15 min: la sesión guarda cuándo vence y lo renueva un minuto antes con la cookie de refresh (`POST /auth/refresh`); si CORE rechaza el refresh, vuelve al login. Gestión, cartelera e inscripciones muestran "Cargando…" mientras llega la API y un error con "Reintentar" si falla, en vez de un estado vacío.
+
+Conexión a la base: `packages/db` usa un pool chico con `idle_timeout` de 3 s (en Vercel una instancia suspendida puede volver con sockets que el pooler ya cortó). Si un GET pasa de 10 s sin responder, `apps/api` renueva el pool (`reiniciarConexion`), así el pedido falla en vez de esperar los 300 s de la función y los siguientes usan conexiones nuevas.
 
 ## Flujo de datos
 

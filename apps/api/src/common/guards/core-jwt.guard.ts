@@ -121,7 +121,7 @@ export class CoreJwtGuard implements CanActivate {
       );
       this.verificarFirmaGateway(request, usuario.id, correlationId);
       await this.upsertUsuarioLocal(usuario);
-    } else if (headerUserId) {
+    } else if (headerUserId && this.aceptaHeadersDeUsuario()) {
       this.verificarFirmaGateway(request, headerUserId, correlationId);
       const roles = separarLista(leerHeader(headers, 'x-user-roles'));
       const permissions = separarLista(
@@ -222,6 +222,11 @@ export class CoreJwtGuard implements CanActivate {
       correlationId,
       token,
     };
+  }
+
+  /** Sin firma del gateway, los headers X-User-* los puede escribir cualquiera: solo valen con el secreto o sin CORE real (local y tests). */
+  private aceptaHeadersDeUsuario(): boolean {
+    return Boolean(env.CORE_GATEWAY_SECRET) || !env.CORE_BASE_URL;
   }
 
   private verificarFirmaGateway(

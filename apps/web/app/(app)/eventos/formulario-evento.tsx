@@ -145,8 +145,8 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
     fecha: sumarDias(hoyIso(), 7),
     desde: "10:00",
     hasta: "13:00",
-    sede: sedesOpciones[0] ?? "Sede Centro",
-    locacion: locaciones[0]?.nombre ?? "Auditorio Magno",
+    sede: sedesOpciones[0] ?? "",
+    locacion: locaciones[0]?.nombre ?? "",
     cupo: "120",
     arancelado: false,
     categoriaPrecio: null,
@@ -225,6 +225,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
   const precioNumero = form.categoriaPrecio
     ? tarifas[form.categoriaPrecio]
     : 0;
+  const tarifaFaltante = form.arancelado && precioNumero === null;
   const cupoNumero = soloNumeros(form.cupo);
   const rango = horario(form.desde, form.hasta);
   const cupoPorDebajo = editando && cupoNumero < inscriptos;
@@ -275,7 +276,11 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
 
   const bloqueado =
     enUltimoPaso &&
-    (hayConflicto || publicando || cupoPorDebajo || (editando && !hayCambios));
+    (hayConflicto ||
+      publicando ||
+      cupoPorDebajo ||
+      tarifaFaltante ||
+      (editando && !hayCambios));
 
   const avanzar = async () => {
     if (paso === 1 && !form.titulo.trim()) {
@@ -297,6 +302,10 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
     }
     if (cupoPorDebajo) {
       mostrarToast(`Ya hay ${inscriptos} inscriptos; el cupo no puede ser menor.`);
+      return;
+    }
+    if (tarifaFaltante) {
+      mostrarToast("No hay una tarifa vigente en Backoffice para esa categoría.");
       return;
     }
 
@@ -697,12 +706,18 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                         ? estilos.modoPagoElegido
                         : ""
                     }`}
-                    onClick={() =>
+                    onClick={() => {
+                      const primeraDisponible =
+                        (["general", "especial"] as CategoriaPrecio[]).find(
+                          (c) => tarifas[c] !== null,
+                        ) ?? "general";
                       editar({
                         arancelado: opcion.arancelado,
-                        categoriaPrecio: opcion.arancelado ? "general" : null,
-                      })
-                    }
+                        categoriaPrecio: opcion.arancelado
+                          ? primeraDisponible
+                          : null,
+                      });
+                    }}
                   >
                     <span className={estilos.modoPagoLabel}>
                       {opcion.label}
@@ -718,12 +733,15 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     {() => (
                       <div className={estilos.modosPago}>
                         {(
-                          Object.entries(tarifas) as [CategoriaPrecio, number][]
+                          Object.entries(tarifas) as [
+                            CategoriaPrecio,
+                            number | null,
+                          ][]
                         ).map(([categoria, tarifa]) => (
                           <button
                             key={categoria}
                             type="button"
-                            disabled={pagoBloqueado}
+                            disabled={pagoBloqueado || tarifa === null}
                             aria-pressed={form.categoriaPrecio === categoria}
                             className={`${estilos.modoPago} ${
                               form.categoriaPrecio === categoria
@@ -738,7 +756,9 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                               {categoria === "general" ? "General" : "Especial"}
                             </span>
                             <span className={estilos.modoPagoDesc}>
-                              {pesos(tarifa)} — definido por Backoffice
+                              {tarifa !== null
+                                ? `${pesos(tarifa)} — definido por Backoffice`
+                                : "Sin tarifa vigente en Backoffice"}
                             </span>
                           </button>
                         ))}
@@ -748,7 +768,9 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                   <Campo label="Recaudación estimada al 100% del cupo">
                     {(id) => (
                       <output id={id} className={claseSoloLectura}>
-                        {pesos(precioNumero * cupoNumero)}
+                        {precioNumero !== null
+                          ? pesos(precioNumero * cupoNumero)
+                          : "Sin tarifa vigente"}
                       </output>
                     )}
                   </Campo>
@@ -824,7 +846,11 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                   form.arancelado ? "" : estilos.previewGratuito
                 }`}
               >
-                {form.arancelado ? pesos(precioNumero) : "Gratuito"}
+                {form.arancelado
+                  ? precioNumero !== null
+                    ? pesos(precioNumero)
+                    : "Sin tarifa"
+                  : "Gratuito"}
               </span>
             </div>
             <span className={estilos.previewTitulo}>

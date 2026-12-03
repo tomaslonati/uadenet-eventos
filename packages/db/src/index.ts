@@ -1,4 +1,4 @@
-export { db } from "./client.js";
+export { db, reiniciarConexion } from "./client.js";
 export * from "./schema/index.js";
 export {
   and,
