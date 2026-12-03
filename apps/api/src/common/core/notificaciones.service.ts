@@ -32,9 +32,10 @@ const TITULO_AVISO: Record<AvisoEvento['tipo'], string> = {
 
 /**
  * Envía notificaciones de eventos hacia CORE: recordatorios (HU7), y avisos de
- * reprogramación o cancelación (`enviarAviso`). El recordatorio va así:
- * - Notificación para campanita/correo del portal (`POST /internal/v1/notifications`)
- * - Evento en el bus (`POST /internal/v1/events`, `eventType: 'evento.recordatorio.v1'`)
+ * reprogramación o cancelación (`enviarAviso`). El recordatorio va solo como evento
+ * en el bus (`POST /internal/v1/events`, `eventType: 'evento.recordatorio.v1'`): CORE lo
+ * convierte en la notificación del alumno. Mandar además la notificación directa
+ * duplicaba el recordatorio.
  */
 @Injectable()
 export class NotificacionesService {
@@ -70,16 +71,6 @@ export class NotificacionesService {
       headers.Authorization = `Bearer ${token}`;
     }
 
-    const payloadNotificacion = coreNotificationRequestSchema.parse({
-      userId: recordatorio.usuarioId,
-      type: 'EVENT_REMINDER',
-      title: `Recordatorio: ${recordatorio.titulo}`,
-      message: `Falta 1 semana para "${recordatorio.titulo}" en ${recordatorio.locacion}.`,
-      actionUrl: recordatorio.url,
-      sourceModule: 'events',
-      sourceReference: `evento/${recordatorio.eventoId}`,
-    });
-
     const envelope = coreEventEnvelopeSchema.parse({
       specVersion: '1.0',
       eventId: randomUUID(),
@@ -97,22 +88,14 @@ export class NotificacionesService {
     });
 
     try {
-      const [resNotif, resEvent] = await Promise.all([
-        fetchCore(`${baseUrl}/internal/v1/notifications`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payloadNotificacion),
-          signal: AbortSignal.timeout(5_000),
-        }),
-        fetchCore(`${baseUrl}/internal/v1/events`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(envelope),
-          signal: AbortSignal.timeout(5_000),
-        }),
-      ]);
+      const resEvent = await fetchCore(`${baseUrl}/internal/v1/events`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(envelope),
+        signal: AbortSignal.timeout(5_000),
+      });
 
-      return (resNotif.ok || resNotif.status === 409) && resEvent.ok;
+      return resEvent.ok;
     } catch (err) {
       this.logger.warn(
         `No se pudo entregar recordatorio a CORE para ${recordatorio.usuarioId}: ${String(err)}`,
