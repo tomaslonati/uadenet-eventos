@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import type { NextFunction, Request, Response } from 'express';
 import { reiniciarConexion } from '@repo/db';
@@ -25,8 +26,12 @@ describe('renovarPoolSiSeCuelga', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.mocked(reiniciarConexion).mockClear();
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
 
   it('renueva el pool si un GET sigue sin responder pasado el plazo', () => {
     const { siguiente } = ejecutar('GET');
