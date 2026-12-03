@@ -7,17 +7,20 @@ import {
 import {
   and,
   asistencias,
+  count,
   db,
   eq,
   eventos,
   gt,
   inscripciones,
   lt,
+  ne,
 } from '@repo/db';
 import { HORAS_ANTICIPACION_CANCELACION } from '@repo/contracts';
 import type {
   CancelacionInscripcion,
   CrearInscripcion,
+  EventoDeCartelera,
   Inscripcion,
   RolUsuarioDominio,
 } from '@repo/contracts';
@@ -106,6 +109,16 @@ export class InscripcionesService {
       transaccionId = descuento.transaccionId;
     }
 
+    const deshacerCobro = async (motivo: string) => {
+      if (transaccionId && evento.precio !== null) {
+        await this.saldoService.revertir?.(
+          transaccionId,
+          motivo,
+          evento.precio,
+        );
+      }
+    };
+
     let creada: Inscripcion;
     try {
       const creadas = await db
@@ -120,14 +133,18 @@ export class InscripcionesService {
         .returning();
       creada = creadas[0]!;
     } catch (error) {
-      if (transaccionId && evento.precio !== null) {
-        await this.saldoService.revertir?.(
-          transaccionId,
-          'Fallo al persistir inscripción en módulo Eventos',
-          evento.precio,
-        );
-      }
+      await deshacerCobro('Fallo al persistir inscripción en módulo Eventos');
       throw error;
+    }
+
+    // Los chequeos de arriba y el insert no son atómicos: dos pedidos simultáneos pueden pasar ambos. Se
+    // verifica de nuevo con la fila ya insertada y, si se pasó el cupo o apareció otro evento en el mismo
+    // horario, se deshace (sin transacción abierta durante el cobro en CORE).
+    const conflicto = await this.conflictoTrasInsertar(evento, usuario.id);
+    if (conflicto) {
+      await db.delete(inscripciones).where(eq(inscripciones.id, creada.id));
+      await deshacerCobro('Inscripción deshecha por un pedido simultáneo');
+      throw new ConflictException(conflicto);
     }
 
     this.analiticaService.inscripcionRegistrada({
@@ -139,6 +156,43 @@ export class InscripcionesService {
     });
 
     return creada;
+  }
+
+  private async conflictoTrasInsertar(
+    evento: EventoDeCartelera,
+    usuarioId: string,
+  ): Promise<string | null> {
+    const [{ inscriptos } = { inscriptos: 0 }] = await db
+      .select({ inscriptos: count() })
+      .from(inscripciones)
+      .where(
+        and(
+          eq(inscripciones.eventoId, evento.id),
+          eq(inscripciones.estado, 'inscripto'),
+        ),
+      );
+    if (inscriptos > evento.cupoMaximo) {
+      return 'El evento no tiene cupo disponible.';
+    }
+
+    const otras = await db
+      .select({ id: inscripciones.id })
+      .from(inscripciones)
+      .innerJoin(eventos, eq(inscripciones.eventoId, eventos.id))
+      .where(
+        and(
+          eq(inscripciones.usuarioId, usuarioId),
+          eq(inscripciones.estado, 'inscripto'),
+          eq(eventos.estado, 'publicado'),
+          ne(inscripciones.eventoId, evento.id),
+          lt(eventos.fechaInicio, evento.fechaFin),
+          gt(eventos.fechaFin, evento.fechaInicio),
+        ),
+      )
+      .limit(1);
+    return otras.length > 0
+      ? 'Ya tenés una inscripción a un evento en ese horario.'
+      : null;
   }
 
   async listar(usuarioId: string = USUARIO_DEMO_ID): Promise<Inscripcion[]> {

@@ -33,6 +33,17 @@ const asistencias = (filas: { id: string }[]) => ({
   from: () => ({ where: () => ({ limit: () => Promise.resolve(filas) }) }),
 });
 
+/** `.select({ inscriptos: count() }).from(inscripciones).where(...)` */
+const conteo = (inscriptos: number) => ({
+  from: () => ({ where: () => Promise.resolve([{ inscriptos }]) }),
+});
+
+/** Verificación posterior al insert: cupo respetado y sin otro evento en el mismo horario. */
+const verificacionSinConflicto = () => {
+  seleccionar.mockReturnValueOnce(conteo(1));
+  seleccionar.mockReturnValueOnce(superpuestas([]));
+};
+
 describe('InscripcionesService', () => {
   const eventoGratuito: EventoDeCartelera = {
     id: '9f2b7c14-3d5a-4e88-9a10-6c2d5e7f1b03',
@@ -114,6 +125,7 @@ describe('InscripcionesService', () => {
 
   it('inscribe a un evento gratuito con cupo y sin conflicto de horario', async () => {
     seleccionar.mockReturnValueOnce(superpuestas([]));
+    verificacionSinConflicto();
     insertar.mockReturnValue({
       values: () => ({ returning: () => Promise.resolve([inscripcionCreada]) }),
     });
@@ -124,6 +136,7 @@ describe('InscripcionesService', () => {
 
   it('emite inscripcion.registrada hacia Analítica una vez persistida', async () => {
     seleccionar.mockReturnValueOnce(superpuestas([]));
+    verificacionSinConflicto();
     insertar.mockReturnValue({
       values: () => ({ returning: () => Promise.resolve([inscripcionCreada]) }),
     });
@@ -189,6 +202,7 @@ describe('InscripcionesService', () => {
   it('descuenta el saldo y congela el monto cobrado cuando el evento es pago', async () => {
     construir(eventoPago);
     seleccionar.mockReturnValueOnce(superpuestas([]));
+    verificacionSinConflicto();
     const values = jest.fn().mockReturnValue({
       returning: () =>
         Promise.resolve([{ ...inscripcionCreada, pagoConfirmado: true }]),
@@ -219,6 +233,55 @@ describe('InscripcionesService', () => {
     );
     expect(insertar).not.toHaveBeenCalled();
     expect(inscripcionRegistrada).not.toHaveBeenCalled();
+  });
+
+  describe('pedidos simultáneos', () => {
+    const insertarCreada = () =>
+      insertar.mockReturnValue({
+        values: () => ({
+          returning: () =>
+            Promise.resolve([{ ...inscripcionCreada, pagoConfirmado: true }]),
+        }),
+      });
+
+    it('deshace la inscripción y devuelve el cobro si otro pedido ocupó el último lugar', async () => {
+      construir(eventoPago);
+      seleccionar.mockReturnValueOnce(superpuestas([]));
+      seleccionar.mockReturnValueOnce(conteo(eventoPago.cupoMaximo + 1));
+      descontar.mockResolvedValue({
+        aprobado: true,
+        transaccionId: 'tx-cobro',
+        motivo: null,
+      });
+      insertarCreada();
+
+      await expect(service.crear(datos)).rejects.toThrow(/cupo/);
+
+      expect(borrar).toHaveBeenCalledTimes(1);
+      expect(revertir).toHaveBeenCalledWith(
+        'tx-cobro',
+        expect.any(String),
+        4500,
+      );
+      expect(inscripcionRegistrada).not.toHaveBeenCalled();
+    });
+
+    it('deshace la inscripción si apareció otra en el mismo horario', async () => {
+      seleccionar.mockReturnValueOnce(superpuestas([]));
+      seleccionar.mockReturnValueOnce(conteo(1));
+      seleccionar.mockReturnValueOnce(superpuestas([{ id: 'otra' }]));
+      insertar.mockReturnValue({
+        values: () => ({
+          returning: () => Promise.resolve([inscripcionCreada]),
+        }),
+      });
+
+      await expect(service.crear(datos)).rejects.toThrow(/horario/);
+
+      expect(borrar).toHaveBeenCalledTimes(1);
+      expect(revertir).not.toHaveBeenCalled();
+      expect(inscripcionRegistrada).not.toHaveBeenCalled();
+    });
   });
 
   describe('cancelar', () => {
