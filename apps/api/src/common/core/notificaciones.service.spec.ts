@@ -32,7 +32,7 @@ describe('NotificacionesService', () => {
     return typeof destino === 'string' ? destino : (destino?.toString() ?? '');
   };
 
-  it('valida el recordatorio y publica a /internal/v1/notifications y /internal/v1/events', async () => {
+  it('valida el recordatorio y lo publica solo como evento en /internal/v1/events', async () => {
     const ok = await service.enviarRecordatorio({
       usuarioId: 'u-10432',
       eventoId: EVENTO_ID,
@@ -49,9 +49,8 @@ describe('NotificacionesService', () => {
       eventoId: EVENTO_ID,
       url: `https://uadenet-eventos-web.vercel.app/eventos/${EVENTO_ID}`,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(urlEn(0)).toMatch(/\/internal\/v1\/notifications$/);
-    expect(urlEn(1)).toMatch(/\/internal\/v1\/events$/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(urlEn(0)).toMatch(/\/internal\/v1\/events$/);
   });
 
   describe('enviarAviso', () => {
