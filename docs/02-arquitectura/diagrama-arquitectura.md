@@ -30,7 +30,7 @@ flowchart LR
     API -->|"Drizzle"| DB
 
     API -->|"login, JWKS, saldo,<br/>débito / reversa"| CORE
-    API -->|"POST /internal/v1/notifications<br/>(recordatorio, reprogramado, cancelado)"| CORE
+    API -->|"POST /internal/v1/notifications<br/>(reprogramado, cancelado)"| CORE
     API -->|"POST /internal/v1/events"| CORE
     CORE -->|"RabbitMQ"| AN
     CORE -->|"campanita / mail"| PORT
