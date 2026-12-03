@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Injectable,
   Logger,
@@ -25,6 +26,9 @@ import {
 } from '../../common/usuario-demo';
 
 const TTL_SEDES_MS = 10 * 60_000;
+
+/** Máximo por recarga, en pesos. Es un tope de este módulo (CORE no lo informa) y alcanza para los montos que ofrece la UI. */
+export const TOPE_RECARGA = 50_000;
 
 @Injectable()
 export class UsuariosService {
@@ -107,13 +111,33 @@ export class UsuariosService {
     usuarioId: string = USUARIO_DEMO_ID,
     tokenUsuario?: string,
   ): Promise<WalletTransaction> {
-    if (!Number.isFinite(monto) || monto <= 0) {
-      throw new BadRequestException('El monto de recarga debe ser mayor a 0.');
+    if (!Number.isInteger(monto) || monto <= 0) {
+      throw new BadRequestException(
+        'El monto de recarga debe ser un número entero de pesos mayor a 0.',
+      );
+    }
+    if (monto > TOPE_RECARGA) {
+      throw new BadRequestException(
+        `El monto de recarga no puede superar $${TOPE_RECARGA}.`,
+      );
     }
     if (!this.saldoService) {
       throw new BadRequestException('Servicio de billetera no disponible.');
     }
-    return this.saldoService.recargarSaldo(usuarioId, monto, tokenUsuario);
+    try {
+      return await this.saldoService.recargarSaldo(
+        usuarioId,
+        monto,
+        tokenUsuario,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo acreditar la recarga en CORE: ${String(error)}`,
+      );
+      throw new BadGatewayException(
+        'CORE no pudo acreditar la recarga. Probá de nuevo en unos segundos.',
+      );
+    }
   }
 
   /** Lista las notificaciones del usuario autenticado en CORE (`GET /api/v1/notifications`). */

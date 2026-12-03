@@ -1,10 +1,15 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
+import type { SaldoService } from '../../common/core/saldo.service';
 import {
   BackofficeHttpError,
   type BackofficeClient,
 } from '../../common/backoffice/backoffice.client';
 import { USUARIO_DEMO_ID } from '../../common/usuario-demo';
-import { UsuariosService } from './usuarios.service';
+import { TOPE_RECARGA, UsuariosService } from './usuarios.service';
 
 describe('UsuariosService', () => {
   let obtenerUsuarioMock: jest.Mock;
@@ -95,5 +100,41 @@ describe('UsuariosService', () => {
     expect(primero.sede).toBeUndefined();
     expect(segundo.sede).toBeUndefined();
     expect(listarSedesMock).toHaveBeenCalledTimes(1);
+  });
+  describe('recargarSaldoActual', () => {
+    let recargarSaldo: jest.Mock;
+    let conSaldo: UsuariosService;
+
+    beforeEach(() => {
+      recargarSaldo = jest.fn().mockResolvedValue({ id: 'tx-recarga' });
+      conSaldo = new UsuariosService(
+        {} as unknown as BackofficeClient,
+        { recargarSaldo } as unknown as SaldoService,
+      );
+    });
+
+    it('acredita un monto entero dentro del tope', async () => {
+      await expect(conSaldo.recargarSaldoActual(5000, 'u-1')).resolves.toEqual({
+        id: 'tx-recarga',
+      });
+      expect(recargarSaldo).toHaveBeenCalledWith('u-1', 5000, undefined);
+    });
+
+    it.each([0, -5, 10.5, 0.001, Number.NaN, Infinity, TOPE_RECARGA + 1])(
+      'rechaza el monto %s sin llamar a CORE',
+      async (monto) => {
+        await expect(
+          conSaldo.recargarSaldoActual(monto, 'u-1'),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(recargarSaldo).not.toHaveBeenCalled();
+      },
+    );
+
+    it('responde 502 con un mensaje claro si CORE falla', async () => {
+      recargarSaldo.mockRejectedValue(new Error('CORE respondió 500'));
+      await expect(
+        conSaldo.recargarSaldoActual(5000, 'u-1'),
+      ).rejects.toBeInstanceOf(BadGatewayException);
+    });
   });
 });
