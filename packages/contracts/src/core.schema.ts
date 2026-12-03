@@ -149,6 +149,7 @@ export const walletConceptSchema = z.enum([
   "ADJUSTMENT",
   "LIBRARY_FINE",
   "DINING_RESERVATION",
+  "DINING_PURCHASE",
   "STORE_PURCHASE",
   "EVENT_REGISTRATION",
   "REFUND",
@@ -171,7 +172,10 @@ export type WalletDebitRequest = z.infer<typeof walletDebitRequestSchema>;
 
 /** `POST /internal/v1/wallet-transactions/{id}/reversals` */
 export const walletReversalRequestSchema = z.object({
-  amount: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
+  amount: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/)
+    .optional(),
   reason: z.string().optional(),
   externalReference: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
@@ -184,7 +188,8 @@ export const walletTransactionSchema = z.object({
   transactionId: z.guid(),
   status: z.enum(["PENDING", "POSTED", "REJECTED", "REVERSED"]),
   type: z.enum(["CREDIT", "DEBIT", "REVERSAL"]),
-  concept: walletConceptSchema,
+  /** La billetera es de todos los módulos: al leer no se acota a los conceptos que hoy conocemos, para que uno nuevo no tumbe la pantalla. */
+  concept: z.string(),
   amount: z.string(),
   currency: z.literal("ARS"),
   balanceAfter: z.string().nullable(),

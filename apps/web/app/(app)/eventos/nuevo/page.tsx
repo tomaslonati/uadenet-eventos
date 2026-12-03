@@ -1,5 +1,11 @@
+import { SoloAdministrativos } from "@/components/shell/solo-administrativos";
+
 import { FormularioEvento } from "../formulario-evento";
 
 export default function NuevoEvento() {
-  return <FormularioEvento />;
+  return (
+    <SoloAdministrativos>
+      <FormularioEvento />
+    </SoloAdministrativos>
+  );
 }

@@ -61,6 +61,7 @@ No hay borradores. Que un evento "ya pasó" se resuelve comparando `fechaFin` co
 - Un mismo `usuarioId` no puede tener dos Inscripciones activas a Eventos con fechas/horas superpuestas.
 - Si `Evento.esPago = true`, la Inscripción requiere descuento de saldo institucional (vía CORE) antes de confirmarse.
 - No se puede crear una Inscripción si `cantidad de inscriptos >= cupoMaximo`.
+  - Chequeo y alta no son atómicos (no hay transacción abierta mientras se cobra en CORE): después de insertar se vuelve a contar y a buscar superposición, y si dos pedidos simultáneos se pasaron del cupo o chocaron en horario, la inscripción se borra y el cobro se revierte. En el último lugar pueden fallar los dos pedidos; la persona reintenta.
 - El recordatorio se dispara cuando `fechaInicio - hoy = 7 días` para cada Inscripción activa.
 - El monto cobrado en una Inscripción se fija al confirmarse contra la tarifa vigente de Backoffice; no se recalcula si la tarifa cambia después.
 - No se puede crear un Evento en una Locación con `aptoEventos = false`.

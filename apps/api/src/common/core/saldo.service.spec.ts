@@ -162,4 +162,35 @@ describe('SaldoService', () => {
       new RegExp(`/internal/v1/wallet-transactions/${TX_ID}/reversals$`),
     );
   });
+
+  it('lista movimientos de otros módulos aunque su concepto no sea de eventos', async () => {
+    const movimiento = (concept: string, id: string) => ({
+      transactionId: id,
+      status: 'POSTED',
+      type: 'DEBIT',
+      concept,
+      amount: '1500.00',
+      currency: 'ARS',
+      balanceAfter: '3500.00',
+      externalReference: `ref-${id}`,
+      originalTransactionId: null,
+      createdAt: '2026-11-12T01:57:22.274Z',
+    });
+    fetchMock.mockReturnValueOnce(
+      respuesta({
+        items: [
+          movimiento('DINING_PURCHASE', TX_ID),
+          movimiento('CONCEPTO_FUTURO', REF_ID),
+        ],
+        nextCursor: null,
+      }),
+    );
+
+    const pagina = await service.listarMovimientos('u-1');
+
+    expect(pagina.items.map((item) => item.concept)).toEqual([
+      'DINING_PURCHASE',
+      'CONCEPTO_FUTURO',
+    ]);
+  });
 });

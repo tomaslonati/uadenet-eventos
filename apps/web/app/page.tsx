@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
+import { despertarApi } from "@/lib/api";
 import {
   CUENTAS_DEMO,
   DOMINIO_MAIL,
@@ -21,6 +22,10 @@ export default function Login() {
   const [verContrasena, setVerContrasena] = useState(false);
   const [error, setError] = useState(false);
   const [cargando, setCargando] = useState(false);
+
+  useEffect(() => {
+    despertarApi();
+  }, []);
 
   const entrar = async (evento: FormEvent) => {
     evento.preventDefault();

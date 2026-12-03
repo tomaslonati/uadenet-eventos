@@ -105,10 +105,14 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
     },
   ];
 
+  const sinTarifa = evento.esPago && !evento.tarifaDisponible;
+
   const ctaLabel = cancelado
     ? "Evento cancelado"
     : finalizado
     ? "Evento finalizado"
+    : sinTarifa
+    ? "Tarifa no disponible"
     : procesando
     ? "Confirmando…"
     : vista.inscripto
@@ -123,6 +127,8 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
     ? "Ya no se pueden hacer inscripciones."
     : finalizado
     ? "El evento ya concluyó."
+    : sinTarifa
+    ? "Backoffice no tiene una tarifa vigente para este evento todavía."
     : vista.inscripto
     ? "Ya tenés tu lugar confirmado."
     : vista.lleno
@@ -149,7 +155,15 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
   };
 
   const intentarInscribir = () => {
-    if (cancelado || finalizado || vista.inscripto || vista.lleno || procesando) return;
+    if (
+      cancelado ||
+      finalizado ||
+      sinTarifa ||
+      vista.inscripto ||
+      vista.lleno ||
+      procesando
+    )
+      return;
     if (conflicto) {
       setDialogo("conflicto");
       return;
@@ -245,14 +259,21 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
             <Cupo texto={vista.cupoLabel} porcentaje={vista.porcentaje} alta />
             <Boton
               variante={
-                cancelado || finalizado || vista.inscripto
+                cancelado || finalizado || sinTarifa || vista.inscripto
                   ? "secundario"
                   : vista.lleno
                     ? "secundario"
                     : "primario"
               }
               bloque
-              disabled={cancelado || finalizado || vista.inscripto || vista.lleno || procesando}
+              disabled={
+                cancelado ||
+                finalizado ||
+                sinTarifa ||
+                vista.inscripto ||
+                vista.lleno ||
+                procesando
+              }
               onClick={intentarInscribir}
             >
               {ctaLabel}

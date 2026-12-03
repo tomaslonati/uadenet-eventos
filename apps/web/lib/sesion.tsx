@@ -13,7 +13,6 @@ import {
 
 import {
   API_BASE_URL,
-  TARIFAS_DEFAULT,
   TODAS_LAS_SEDES,
   cancelarInscripcionApi,
   crearInscripcionApi,
@@ -23,10 +22,10 @@ import {
   fetchSaldoApi,
   fetchSedesApi,
   fetchTarifasApi,
-  type CategoriaPrecio,
   type Evento,
   type InscripcionApi,
   type LocacionApi,
+  type TarifasVigentes,
 } from "./api";
 import { iniciales } from "./formato";
 
@@ -56,6 +55,8 @@ export type ResultadoLoginCore = {
   id?: string;
   nombre?: string;
   saldo?: number;
+  /** Cuándo vence el accessToken (epoch ms); con eso se renueva antes de que empiece a dar 401. */
+  expiraEn?: number;
 };
 
 const STORAGE_KEY_SESION = "uadenet.core.sesion";
@@ -178,9 +179,70 @@ export async function autenticarEnCore(
       id: data.user.id,
       nombre: nombreRemoto,
       saldo: saldoRemoto ?? 0,
+      expiraEn: Date.now() + data.expiresIn * 1000,
     };
   } catch {
     return null;
+  }
+}
+
+/** Margen para renovar antes del vencimiento: evita que un pedido en vuelo salga con el token recién vencido. */
+const MARGEN_RENOVACION_MS = 60_000;
+const REINTENTO_RENOVACION_MS = 30_000;
+
+type ResultadoRenovacion =
+  | { estado: "ok"; accessToken: string; expiraEn: number }
+  /** CORE rechazó la cookie de refresh (vencida o revocada): no tiene sentido reintentar. */
+  | { estado: "invalida" }
+  /** Falla de red o de la API: puede salir bien más tarde. */
+  | { estado: "error" };
+
+let renovacionEnCurso: Promise<ResultadoRenovacion> | null = null;
+
+/**
+ * El refresh token viaja en una cookie httpOnly: alcanza con `credentials: "include"`. CORE lo rota en
+ * cada uso, así que dos renovaciones simultáneas con la misma cookie harían fallar a la segunda: los
+ * pedidos que llegan mientras hay uno en curso comparten su resultado.
+ */
+function renovarTokenCore(): Promise<ResultadoRenovacion> {
+  renovacionEnCurso ??= pedirRenovacion().finally(() => {
+    renovacionEnCurso = null;
+  });
+  return renovacionEnCurso;
+}
+
+async function pedirRenovacion(): Promise<ResultadoRenovacion> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 401 || res.status === 403) return { estado: "invalida" };
+    if (!res.ok) return { estado: "error" };
+    const data = (await res.json()) as { accessToken: string; expiresIn: number };
+    return {
+      estado: "ok",
+      accessToken: data.accessToken,
+      expiraEn: Date.now() + data.expiresIn * 1000,
+    };
+  } catch {
+    return { estado: "error" };
+  }
+}
+
+function guardarTokenRenovado(accessToken: string, expiraEn: number): void {
+  try {
+    const guardado = sessionStorage.getItem(STORAGE_KEY_SESION);
+    if (!guardado) return;
+    const datos = JSON.parse(guardado) as ResultadoLoginCore;
+    sessionStorage.setItem(
+      STORAGE_KEY_SESION,
+      JSON.stringify({ ...datos, accessToken, expiraEn }),
+    );
+  } catch {
+    // Ignorar errores de sessionStorage
   }
 }
 
@@ -248,10 +310,12 @@ type Sesion = {
   cambiarSede: (sede: string) => void;
   sedes: string[];
   locaciones: LocacionApi[];
-  tarifas: Record<CategoriaPrecio, number>;
+  tarifas: TarifasVigentes;
 
   eventos: Evento[];
   cargandoDatos: boolean;
+  /** `true` si falló el último pedido de eventos o de inscripciones (timeout, API caída). */
+  errorCarga: boolean;
   recargarDatos: () => Promise<void>;
 
   saldo: number;
@@ -278,15 +342,18 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const [sesionLista, setSesionLista] = useState(false);
   const [emailSesion, setEmailSesion] = useState<string>("usuario@uadenet.edu");
   const [nombreSesion, setNombreSesion] = useState<string>("Usuario UADE");
-  const [usuarioIdSesion, setUsuarioIdSesion] =
-    useState<string>("seed-admin-demo");
+  const [usuarioIdSesion, setUsuarioIdSesion] = useState<string>("");
   const [sede, setSede] = useState<string>(TODAS_LAS_SEDES);
   const [sedes, setSedes] = useState<string[]>([]);
   const [locaciones, setLocaciones] = useState<LocacionApi[]>([]);
-  const [tarifas, setTarifas] =
-    useState<Record<CategoriaPrecio, number>>(TARIFAS_DEFAULT);
+  const [tarifas, setTarifas] = useState<TarifasVigentes>({
+    general: null,
+    especial: null,
+  });
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [cargandoDatos, setCargandoDatos] = useState<boolean>(false);
+  const [errorCarga, setErrorCarga] = useState<boolean>(false);
+  const [expiraEn, setExpiraEn] = useState<number | null>(null);
   const [saldo, setSaldo] = useState<number>(0);
   const [inscripcionesDetalle, setInscripcionesDetalle] = useState<
     InscripcionApi[]
@@ -304,15 +371,23 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     const miCarga = nuevaCarga();
     const vigente = () => esCargaVigente(miCarga);
     setCargandoDatos(true);
+    setErrorCarga(false);
+    const marcarError = () => {
+      if (vigente()) setErrorCarga(true);
+    };
     // Cada recurso se aplica apenas llega: un saldo o un catálogo lentos no
     // deben dejar la cartelera esperando.
     const tareas = [
-      fetchEventosApi(token).then((r) => {
-        if (vigente()) setEventos(r);
-      }),
-      fetchInscripcionesApi(token).then((r) => {
-        if (vigente()) setInscripcionesDetalle(r);
-      }),
+      fetchEventosApi(token)
+        .then((r) => {
+          if (vigente()) setEventos(r);
+        })
+        .catch(marcarError),
+      fetchInscripcionesApi(token)
+        .then((r) => {
+          if (vigente()) setInscripcionesDetalle(r);
+        })
+        .catch(marcarError),
       fetchSedesApi(token).then((sedesRemotas) => {
         if (vigente() && sedesRemotas.length > 0) {
           setSedes(sedesRemotas.map((s) => s.nombre));
@@ -371,15 +446,27 @@ export function SesionProvider({ children }: { children: ReactNode }) {
         let rolVerificado = parsed.rol;
         let emailVerificado = parsed.email;
 
-        try {
-          const meRes = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+        const pedirMe = (token: string) =>
+          fetch(`${API_BASE_URL}/api/v1/auth/me`, {
             headers: {
               Accept: "application/json",
-              Authorization: `Bearer ${parsed.accessToken}`,
+              Authorization: `Bearer ${token}`,
             },
           });
+
+        try {
+          let meRes = await pedirMe(parsed.accessToken);
           if (meRes.status === 401) {
-            // El token de CORE vence a los 15 min: sin sesión válida se vuelve al login.
+            // El token de CORE vence a los 15 min: antes de mandar al login se prueba con el refresh token.
+            const renovado = await renovarTokenCore();
+            if (renovado.estado === "ok") {
+              parsed.accessToken = renovado.accessToken;
+              parsed.expiraEn = renovado.expiraEn;
+              guardarTokenRenovado(renovado.accessToken, renovado.expiraEn);
+              meRes = await pedirMe(renovado.accessToken);
+            }
+          }
+          if (meRes.status === 401) {
             try {
               sessionStorage.removeItem(STORAGE_KEY_SESION);
             } catch {
@@ -406,6 +493,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
         if (cancelado) return;
         setRol(rolVerificado);
         setAccessToken(parsed.accessToken);
+        setExpiraEn(parsed.expiraEn ?? null);
         setEmailSesion(emailVerificado);
         if (parsed.id) {
           setUsuarioIdSesion(parsed.id);
@@ -437,6 +525,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     (nuevoRol: Rol, datosCore: ResultadoLoginCore) => {
       setRol(nuevoRol);
       setAccessToken(datosCore.accessToken);
+      setExpiraEn(datosCore.expiraEn ?? null);
       setEmailSesion(datosCore.email);
       setUsuarioIdSesion(datosCore.id ?? "seed-admin-demo");
       setNombreSesion(
@@ -460,9 +549,11 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const cerrarSesion = useCallback(async () => {
     const tokenActual = accessToken;
     setAccessToken(null);
-    setUsuarioIdSesion("seed-admin-demo");
+    setExpiraEn(null);
+    setUsuarioIdSesion("");
     setEventos([]);
     setInscripcionesDetalle([]);
+    setErrorCarga(false);
     setSaldo(0);
     try {
       sessionStorage.removeItem(STORAGE_KEY_SESION);
@@ -484,6 +575,41 @@ export function SesionProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [accessToken]);
+
+  // Renueva el token un minuto antes de que venza; si CORE ya no acepta el refresh, vuelve al login.
+  useEffect(() => {
+    if (!accessToken || expiraEn === null) return;
+    let cancelado = false;
+    let temporizadorRenovacion: ReturnType<typeof setTimeout> | undefined;
+
+    const renovar = async () => {
+      const resultado = await renovarTokenCore();
+      if (cancelado) return;
+      if (resultado.estado === "ok") {
+        guardarTokenRenovado(resultado.accessToken, resultado.expiraEn);
+        setAccessToken(resultado.accessToken);
+        setExpiraEn(resultado.expiraEn);
+        return;
+      }
+      if (resultado.estado === "invalida" || Date.now() >= expiraEn) {
+        await cerrarSesion();
+        return;
+      }
+      temporizadorRenovacion = setTimeout(
+        () => void renovar(),
+        REINTENTO_RENOVACION_MS,
+      );
+    };
+
+    temporizadorRenovacion = setTimeout(
+      () => void renovar(),
+      Math.max(expiraEn - MARGEN_RENOVACION_MS - Date.now(), 0),
+    );
+    return () => {
+      cancelado = true;
+      clearTimeout(temporizadorRenovacion);
+    };
+  }, [accessToken, expiraEn, cerrarSesion]);
 
   const inscribir = useCallback(
     async (evento: Evento) => {
@@ -540,6 +666,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
 
       eventos,
       cargandoDatos,
+      errorCarga,
       recargarDatos,
 
       saldo,
@@ -569,6 +696,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     tarifas,
     eventos,
     cargandoDatos,
+    errorCarga,
     recargarDatos,
     saldo,
     refrescarSaldo,

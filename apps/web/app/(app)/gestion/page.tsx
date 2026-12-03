@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { ErrorDeCarga } from "@/components/shell/error-de-carga";
+import { SoloAdministrativos } from "@/components/shell/solo-administrativos";
 import { Badge } from "@/components/ui/badge";
 import { BotonLink } from "@/components/ui/boton";
 import { BarraCupo, Segmentado } from "@/components/ui/controles";
@@ -33,12 +35,22 @@ const TABS_GESTION: { valor: TabGestion; label: string }[] = [
 ];
 
 export default function Gestion() {
+  return (
+    <SoloAdministrativos>
+      <ContenidoGestion />
+    </SoloAdministrativos>
+  );
+}
+
+function ContenidoGestion() {
   const {
     sede,
     sedes,
     eventos: catalogo,
     estaInscripto,
     usuario,
+    cargandoDatos,
+    errorCarga,
   } = useSesion();
 
   const [tabGestion, setTabGestion] = useState<TabGestion>("activos");
@@ -128,7 +140,11 @@ export default function Gestion() {
         />
       </div>
 
-      {eventos.length === 0 ? (
+      {catalogo.length === 0 && cargandoDatos ? (
+        <EstadoVacio texto="Cargando eventos desde la API…" />
+      ) : catalogo.length === 0 && errorCarga ? (
+        <ErrorDeCarga que="los eventos" />
+      ) : eventos.length === 0 ? (
         <EstadoVacio
           texto={
             tabGestion === "activos"

@@ -23,10 +23,7 @@ export const TIPOS_EVENTO: TipoEvento[] = [
 
 export const TODAS_LAS_SEDES = "Todas las sedes";
 
-export const TARIFAS_DEFAULT: Record<CategoriaPrecio, number> = {
-  general: 5_500,
-  especial: 12_500,
-};
+export type TarifasVigentes = Record<CategoriaPrecio, number | null>;
 
 export type Evento = {
   id: string;
@@ -42,8 +39,10 @@ export type Evento = {
   cupo: number;
   inscriptos: number;
   yaInscripto?: boolean;
+  esPago: boolean;
   categoriaPrecio: CategoriaPrecio | null;
   precio: number;
+  tarifaDisponible: boolean;
   disertante: string;
   area: string;
   descripcion: string;
@@ -146,6 +145,17 @@ function fetchApi(input: string, init: RequestInit = {}): Promise<Response> {
   return fetch(input, { signal: AbortSignal.timeout(TIMEOUT_API_MS), ...init });
 }
 
+/**
+ * En Vercel la API arranca en frío y la primera respuesta puede tardar ~20 s. Se la despierta apenas se
+ * abre el login, mientras la persona escribe, para que el ingreso y la primera pantalla no la esperen.
+ */
+export function despertarApi(): void {
+  void fetch(`${API_BASE_URL}/health`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(60_000),
+  }).catch(() => undefined);
+}
+
 function headersDe(token?: string | null, json = false): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -210,11 +220,8 @@ function decodificarDescripcionEvento(cruda: string): {
 
 export function adaptarEventoApi(raw: EventoDeCarteleraApi): Evento {
   const meta = decodificarDescripcionEvento(raw.descripcion);
-  const precio =
-    raw.esPago
-      ? (raw.precio ??
-        (raw.categoriaPrecio ? TARIFAS_DEFAULT[raw.categoriaPrecio] : 0))
-      : 0;
+  const tarifaDisponible = !raw.esPago || raw.precio !== null;
+  const precio = raw.esPago ? (raw.precio ?? 0) : 0;
 
   return {
     id: raw.id,
@@ -229,8 +236,10 @@ export function adaptarEventoApi(raw: EventoDeCarteleraApi): Evento {
     cupo: raw.cupoMaximo,
     inscriptos: raw.inscriptos,
     yaInscripto: raw.yaInscripto,
+    esPago: raw.esPago,
     categoriaPrecio: raw.esPago ? raw.categoriaPrecio : null,
     precio,
+    tarifaDisponible,
     disertante: meta.disertante,
     area: raw.locacion.sede,
     descripcion: meta.descripcion,
@@ -463,6 +472,7 @@ export type NotificacionApi = {
   title: string;
   message: string;
   actionUrl: string | null;
+  sourceModule: string;
   readAt: string | null;
   createdAt: string;
 };
@@ -475,7 +485,8 @@ export async function fetchNotificacionesApi(
   });
   if (!res.ok) return [];
   const data = (await res.json()) as { items?: NotificacionApi[] };
-  return data.items ?? [];
+  // La campanita de CORE es de todos los módulos (comedor, biblioteca…): acá solo los de eventos.
+  return (data.items ?? []).filter((aviso) => aviso.sourceModule === "events");
 }
 
 export async function fetchLocacionesApi(
@@ -498,18 +509,18 @@ export async function fetchSedesApi(token?: string | null): Promise<SedeApi[]> {
 
 export async function fetchTarifasApi(
   token?: string | null,
-): Promise<Record<CategoriaPrecio, number>> {
+): Promise<TarifasVigentes> {
   const res = await fetchApi(`${API_BASE_URL}/api/v1/tarifas`, {
     headers: headersDe(token),
   });
-  if (!res.ok) return TARIFAS_DEFAULT;
+  if (!res.ok) return { general: null, especial: null };
   const data = (await res.json()) as {
     general: number | null;
     especial: number | null;
   };
   return {
-    general: data.general ?? TARIFAS_DEFAULT.general,
-    especial: data.especial ?? TARIFAS_DEFAULT.especial,
+    general: data.general ?? null,
+    especial: data.especial ?? null,
   };
 }
 

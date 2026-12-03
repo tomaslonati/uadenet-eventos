@@ -28,8 +28,8 @@ Base de la API: `/api/v1` — prefijo global `api` más versionado por URI (`app
 | — (consumo interno) | Entrada | Restful API | [`POST /api/v1/asistencia`](#post-apiv1asistencia) |
 | — (consumo interno) | Salida | Restful API | [`GET /api/v1/eventos/{id}/cupo`](#get-apiv1eventosidcupo) |
 | CORE | Salida / Entrada | Restful API | [`POST {CORE_BASE_URL}/saldo/descontar`](#core--descuento-de-saldo) |
-| Backoffice Administrativo | Entrada | Restful API | [`GET /api/v1/backoffice/sedes/{sedeId}/espacios?aptoEventos=true`](#backoffice--espacios-por-sede) |
-| Backoffice Administrativo | Entrada | Restful API | [`GET /api/v1/backoffice/tarifas/vigente?concepto=&fecha=`](#backoffice--tarifa-vigente) |
+| Backoffice Administrativo | Entrada | Restful API | [`GET /internal/v1/locations?eventCapable=true&status=ACTIVE`](#backoffice--espacios-por-sede) |
+| Backoffice Administrativo | Entrada | Restful API | [`GET /internal/v1/rates?rateType=EVENT_REGISTRATION`](#backoffice--tarifa-vigente) |
 | CORE | Salida | Message Queue | [`evento.recordatorio`](#core--recordatorio-de-evento) |
 | CORE | Salida | Restful API | [`POST /internal/v1/notifications` — reprogramado / cancelado](#core--aviso-de-reprogramación-o-cancelación) *(nuevo)* |
 | Analítica Institucional | Salida | Message Queue | [`evento.creado`](#analítica--eventoscreado) |
@@ -193,7 +193,7 @@ Marca el evento `cancelado`, da de baja las inscripciones (`cancelada`), devuelv
 
 `Salida` · `Restful API` · catálogo sincronizado desde Backoffice Administrativo (ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md)) — lo que exponemos acá es nuestra copia local, no una llamada directa a Backoffice por request.
 
-Se arma consultando `GET /api/v1/backoffice/sedes` (para tener el listado de sedes) y, por cada una, `GET /api/v1/backoffice/sedes/{sedeId}/espacios?aptoEventos=true` (ver [más abajo](#backoffice--espacios-por-sede)) — Backoffice no tiene un listado global. El nombre de la sede se resuelve con esa primera llamada; le pedimos a Backoffice que lo embeba directo en la respuesta de espacios para no tener que cruzar las dos llamadas, pendiente de que lo confirmen.
+Se arma consultando `GET /internal/v1/sites?status=ACTIVE` (para resolver el nombre de cada sede) y `GET /internal/v1/locations?eventCapable=true&status=ACTIVE` (listado global paginado por cursor, ver [más abajo](#backoffice--espacios-por-sede)). Como `Location` trae `siteId` (uuid) y no el nombre, lo cruzamos con el listado de sedes activas.
 
 ```jsonc
 // Estructura
@@ -285,41 +285,42 @@ Se llama **antes** de persistir la inscripción. Si el descuento falla, la inscr
 
 ## Backoffice — espacios por sede
 
-`Entrada` · `Restful API` · `GET /api/v1/backoffice/sedes/{sedeId}/espacios?aptoEventos=true` · confirmado por Backoffice, ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md).
+`Entrada` · `Restful API` · `GET /internal/v1/locations?eventCapable=true&status=ACTIVE` · contrato oficial BO1 de Backoffice (`openapi-internas.yaml`), ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md).
 
-Se pide **por sede** — Backoffice no tiene un endpoint de listado global, así que armar nuestra copia local (`GET /api/v1/locaciones`) implica primero listar sedes (`GET /api/v1/backoffice/sedes`) y después pedir los espacios de cada una. La sede llega como `sedeId` (uuid), no como nombre: le pedimos a Backoffice que lo embeba en esta misma respuesta en vez de cruzarlo a mano con el listado de sedes — mientras no lo confirmen, seguimos resolviéndolo con la llamada aparte.
+Listado global paginado por cursor (`{ items, nextCursor }`). La sede llega como `siteId` (uuid) y se cruza con `GET /internal/v1/sites?status=ACTIVE` para obtener `name`.
 
 ```jsonc
-// Estructura
-{ "id": "uuid", "sedeId": "uuid", "codigo": "string", "nombre": "string",
-  "tipo": "string (ej. SALA_EVENTOS)", "capacidad": "number", "aptoEventos": "boolean",
-  "estado": "string (ej. ACTIVO)" }
+// Estructura (item de Location)
+{ "locationId": "uuid", "siteId": "uuid", "code": "string", "name": "string",
+  "type": "string (ej. SALA_EVENTOS)", "capacity": "number", "accessible": "boolean",
+  "eventCapable": "boolean", "status": "ACTIVE | INACTIVE | MAINTENANCE" }
 
 // Ejemplo
-{ "id": "e4f1a2b3-...", "sedeId": "c1a4e8d2-7b36-4f90-8e52-1d0a9c3b6f47", "codigo": "A-305",
-  "nombre": "Auditorio Principal", "tipo": "SALA_EVENTOS", "capacidad": 200,
-  "aptoEventos": true, "estado": "ACTIVO" }
+{ "locationId": "e4f1a2b3-...", "siteId": "c1a4e8d2-7b36-4f90-8e52-1d0a9c3b6f47", "code": "A-305",
+  "name": "Auditorio Principal", "type": "SALA_EVENTOS", "capacity": 200, "accessible": true,
+  "eventCapable": true, "status": "ACTIVE" }
 ```
 
 ## Backoffice — tarifa vigente
 
-`Entrada` · `Restful API` · `GET /api/v1/backoffice/tarifas/vigente?concepto=EVENTO_INSCRIPCION_GENERAL|EVENTO_INSCRIPCION_ESPECIAL&fecha=` · HU4, confirmado por Backoffice, ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md) y [ADR 0014](../decisions/0014-cache-de-tarifas-por-polling.md).
+`Entrada` · `Restful API` · `GET /internal/v1/rates?rateType=EVENT_REGISTRATION&category=GENERAL|SPECIAL&at={ISO}` · HU4, contrato oficial BO1 de Backoffice (`openapi-internas.yaml`), ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md) y [ADR 0014](../decisions/0014-cache-de-tarifas-por-polling.md).
 
-Backoffice pide resolver la tarifa **al momento del cobro**, no al crear el evento, para tomar siempre la versión vigente. Para no depender de una llamada síncrona en cada inscripción, esto se implementa con un caché local en `tarifas.service.ts` que se refresca con polling periódico no agresivo (frecuencia a definir — ver ADR 0014); "al momento del cobro" lee ese caché ya actualizado, no dispara una llamada nueva. Devuelve `404` si no hay ninguna versión vigente para esa fecha/concepto — en ese caso **no se permite crear el evento** con esa categoría **ni confirmar la inscripción**.
+Backoffice pide resolver la tarifa **al momento del cobro**, no al crear el evento, para tomar siempre la versión vigente. Esto se implementa con un caché local en `tarifas.service.ts` refrescado por polling (y TTL de 5 min en serverless); "al momento del cobro" lee ese caché sin disparar una llamada nueva por request. Si no hay ninguna versión vigente, Backoffice responde `200` con `items: []` (sin `404`) — en ese caso **no se permite crear el evento** con esa categoría **ni confirmar la inscripción**. `amount` viaja como string decimal.
 
 ```jsonc
-// Estructura
-{ "concepto": "EVENTO_INSCRIPCION_GENERAL | EVENTO_INSCRIPCION_ESPECIAL",
-  "sede": "string | null", "ambitoResuelto": "string (ej. GLOBAL)",
-  "monto": "number (decimal)", "moneda": "string (ej. ARS)",
-  "unidad": "string (ej. MONTO_FIJO)",
-  "vigencia": { "desde": "date", "hasta": "date | null" }, "tarifaId": "uuid" }
+// Estructura (item de Rate)
+{ "rateId": "uuid", "rateType": "EVENT_REGISTRATION", "component": "null",
+  "category": "GENERAL | SPECIAL", "siteId": "uuid | null",
+  "amount": "string decimal (ej. 1800.00)", "currency": "string (ej. ARS)",
+  "effectiveFrom": "datetime", "effectiveTo": "datetime | null",
+  "status": "PROGRAMADA | VIGENTE | DEROGADA" }
 
 // Ejemplo
-{ "concepto": "EVENTO_INSCRIPCION_GENERAL", "sede": null, "ambitoResuelto": "GLOBAL",
-  "monto": 1800.00, "moneda": "ARS", "unidad": "MONTO_FIJO",
-  "vigencia": { "desde": "2026-10-01", "hasta": null },
-  "tarifaId": "8f1e2d3c-4b5a-6789-0abc-def123456789" }
+{ "rateId": "8f1e2d3c-4b5a-6789-0abc-def123456789", "rateType": "EVENT_REGISTRATION",
+  "component": null, "category": "GENERAL", "siteId": null,
+  "amount": "1800.00", "currency": "ARS",
+  "effectiveFrom": "2026-10-01T00:00:00Z", "effectiveTo": null,
+  "status": "VIGENTE" }
 ```
 
 ## CORE — recordatorio de evento
@@ -338,14 +339,14 @@ Lo publica el worker diario cuando `fechaInicio - hoy = 7 días`, una vez por in
 { "tipo": "evento.recordatorio", "usuarioId": "u-10432",
   "eventoId": "9f2b7c14-3d5a-4e88-9a10-6c2d5e7f1b03", "titulo": "Workshop de Testing",
   "fechaInicio": "2026-10-22T18:00:00-03:00", "locacion": "Aula Magna — Monserrat",
-  "url": "https://uadenet-eventos.vercel.app/eventos/9f2b7c14-3d5a-4e88-9a10-6c2d5e7f1b03" }
+  "url": "https://uadenet-eventos-web.vercel.app/eventos/9f2b7c14-3d5a-4e88-9a10-6c2d5e7f1b03" }
 ```
 
 ## CORE — aviso de reprogramación o cancelación
 
-`Salida` · `Restful API` · *(nuevo)* una notificación por inscripto hacia `POST /internal/v1/notifications` de CORE, la misma vía que el recordatorio. Si el aviso falla, el cambio ya hecho sobre el evento no se deshace.
+`Salida` · `Restful API` · *(nuevo)* una notificación por inscripto hacia `POST /internal/v1/notifications` de CORE. Si el aviso falla, el cambio ya hecho sobre el evento no se deshace.
 
-**Los tipos `EVENT_RESCHEDULED` y `EVENT_CANCELLED` los propone este módulo y todavía no están confirmados por CORE**: contra el CORE simulado de `apps/api` funcionan; contra el real, si CORE no los acepta, el aviso no se entrega (se registra un warning) pero la operación termina bien. `sourceReference` es único por cambio (`evento/{id}/cancelado`, `evento/{id}/reprogramado/{timestamp}`): CORE deduplica por ahí y un evento puede reprogramarse más de una vez.
+**Los tipos `EVENT_RESCHEDULED` y `EVENT_CANCELLED` los propone este módulo; el CORE real los acepta** (verificado en dev el 2/12/2026), aunque CORE no los tiene confirmados por escrito. Si alguna vez los rechazara, el aviso no se entrega (se registra un warning) pero la operación termina bien. `sourceReference` es único por cambio (`evento/{id}/cancelado`, `evento/{id}/reprogramado/{timestamp}`): CORE deduplica por ahí y un evento puede reprogramarse más de una vez.
 
 ```jsonc
 // Estructura
@@ -357,7 +358,7 @@ Lo publica el worker diario cuando `fechaInicio - hoy = 7 días`, una vez por in
 // Ejemplo — cancelación con reembolso acreditado
 { "userId": "u-10432", "type": "EVENT_CANCELLED", "title": "Se canceló un evento",
   "message": "Se canceló «Workshop de Testing». Motivo: Se suspende por lluvia. Te devolvimos $5.500 a tu cuenta institucional.",
-  "actionUrl": "https://uadenet-eventos.vercel.app/eventos/9f2b7c14-3d5a-4e88-9a10-6c2d5e7f1b03",
+  "actionUrl": "https://uadenet-eventos-web.vercel.app/eventos/9f2b7c14-3d5a-4e88-9a10-6c2d5e7f1b03",
   "sourceModule": "events", "sourceReference": "evento/9f2b7c14-3d5a-4e88-9a10-6c2d5e7f1b03/cancelado" }
 ```
 
@@ -449,7 +450,7 @@ Lo publica el worker diario cuando `fechaInicio - hoy = 7 días`, una vez por in
 
 Todos los endpoints `/api/v1` de este documento están implementados en `apps/api`, y cada módulo (`eventos`, `inscripciones`, `asistencia`, `locaciones`, `usuarios`) tiene tests unitarios de sus services y controllers.
 
-- **Backoffice Administrativo**: implementado contra los endpoints (`/api/v1/backoffice/sedes`, `/sedes/{sedeId}/espacios?aptoEventos=true`, `/tarifas/vigente?concepto=&fecha=`, `/usuarios/{id}`) vía `BackofficeClient`, con contratos Zod en `@repo/contracts`, sincronización en `LocacionesSyncService` y caché con polling en `TarifasService` (ADR 0014).
+- **Backoffice Administrativo**: alineado contra los endpoints BO1 reales (`/internal/v1/sites`, `/internal/v1/locations`, `/internal/v1/rates`, `/internal/v1/users/{userId}`) vía `BackofficeClient`, con contratos Zod en `@repo/contracts`, sincronización en `LocacionesSyncService` y caché con polling/TTL en `TarifasService` (ADR 0014).
 - **Analítica Institucional**: los 5 eventos (`evento.creado`, `evento.modificado`, `evento.cancelado`, `inscripcion.registrada`, `asistencia.confirmada`) se validan con Zod y se publican hacia el bus de CORE (`POST /internal/v1/events`) a través de `AnaliticaService`.
 - **CORE (Autenticación, Billetera, Bus de Eventos y Notificaciones)**: implementado en `CoreJwtGuard` + `CoreJwksService` (validación RS256 contra `/.well-known/jwks.json`, RBAC `campus-events:manage` y upsert en tabla `usuarios`), `CoreTokenService` (`POST /internal/v1/service-auth/token`), `SaldoService` (`GET /api/v1/wallets/me`, `POST /internal/v1/wallets/{userId}/debits`, `POST /internal/v1/wallet-transactions/{transactionId}/reversals`, `GET /internal/v1/wallet-transactions/by-reference`) y `NotificacionesService` + `RecordatoriosService` (HU7 y avisos de reprogramación/cancelación — `POST /internal/v1/notifications`).
 
@@ -468,5 +469,6 @@ Siguiendo las directivas generales de cátedra (Gonza UADE):
 | Token de servicio para llamadas a Backoffice | Confirmado por cátedra |
 | Distribución de eventos a Analítica por RabbitMQ | Confirmado: Eventos entrega a CORE y CORE distribuye |
 | Canal de recordatorio (`evento.recordatorio`) | Confirmado: se entrega a CORE para la campanita del portal |
-| Tipos `EVENT_RESCHEDULED` / `EVENT_CANCELLED` y eventos `evento.modificado` / `evento.cancelado` | Propuestos por este módulo, sin confirmar con CORE ni Analítica |
+| Tipos `EVENT_RESCHEDULED` / `EVENT_CANCELLED` | Propuestos por este módulo; el CORE real los acepta (verificado en dev el 2/12/2026) |
+| Eventos `evento.modificado` / `evento.cancelado` | Propuestos por este módulo, sin confirmar con Analítica |
 | Despliegue de ambiente compartido (`BACKOFFICE_BASE_URL` y CORE) | Pendiente de deploy de los otros equipos | 
