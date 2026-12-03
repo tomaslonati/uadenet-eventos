@@ -346,7 +346,7 @@ Lo publica el worker diario cuando `fechaInicio - hoy = 7 días`, una vez por in
 
 `Salida` · `Restful API` · *(nuevo)* una notificación por inscripto hacia `POST /internal/v1/notifications` de CORE, la misma vía que el recordatorio. Si el aviso falla, el cambio ya hecho sobre el evento no se deshace.
 
-**Los tipos `EVENT_RESCHEDULED` y `EVENT_CANCELLED` los propone este módulo y todavía no están confirmados por CORE**: contra el CORE simulado de `apps/api` funcionan; contra el real, si CORE no los acepta, el aviso no se entrega (se registra un warning) pero la operación termina bien. `sourceReference` es único por cambio (`evento/{id}/cancelado`, `evento/{id}/reprogramado/{timestamp}`): CORE deduplica por ahí y un evento puede reprogramarse más de una vez.
+**Los tipos `EVENT_RESCHEDULED` y `EVENT_CANCELLED` los propone este módulo; el CORE real los acepta** (verificado en dev el 2/12/2026), aunque CORE no los tiene confirmados por escrito. Si alguna vez los rechazara, el aviso no se entrega (se registra un warning) pero la operación termina bien. `sourceReference` es único por cambio (`evento/{id}/cancelado`, `evento/{id}/reprogramado/{timestamp}`): CORE deduplica por ahí y un evento puede reprogramarse más de una vez.
 
 ```jsonc
 // Estructura
@@ -469,5 +469,6 @@ Siguiendo las directivas generales de cátedra (Gonza UADE):
 | Token de servicio para llamadas a Backoffice | Confirmado por cátedra |
 | Distribución de eventos a Analítica por RabbitMQ | Confirmado: Eventos entrega a CORE y CORE distribuye |
 | Canal de recordatorio (`evento.recordatorio`) | Confirmado: se entrega a CORE para la campanita del portal |
-| Tipos `EVENT_RESCHEDULED` / `EVENT_CANCELLED` y eventos `evento.modificado` / `evento.cancelado` | Propuestos por este módulo, sin confirmar con CORE ni Analítica |
+| Tipos `EVENT_RESCHEDULED` / `EVENT_CANCELLED` | Propuestos por este módulo; el CORE real los acepta (verificado en dev el 2/12/2026) |
+| Eventos `evento.modificado` / `evento.cancelado` | Propuestos por este módulo, sin confirmar con Analítica |
 | Despliegue de ambiente compartido (`BACKOFFICE_BASE_URL` y CORE) | Pendiente de deploy de los otros equipos | 

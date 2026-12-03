@@ -19,7 +19,8 @@ En el proyecto de la API (`uadenet-eventos-api`), dev es el entorno **Preview** 
 | `CORE_GATEWAY_SECRET` | **no definirla** | **no definirla** |
 | `BACKOFFICE_BASE_URL` | la real | la real |
 | `CORE_MOCK_PRIVATE_KEY` | se puede dejar: solo la lee el CORE simulado | no aplica |
-| `DATABASE_URL`, `CRON_SECRET`, `FRONTEND_BASE_URL` | sin cambios (según el equipo comparten la misma base; los secretos de Vercel no se pueden leer desde el CLI para comprobarlo) | sin cambios |
+| `DATABASE_URL`, `CRON_SECRET` | sin cambios (según el equipo comparten la misma base; los secretos de Vercel no se pueden leer desde el CLI para comprobarlo) | sin cambios |
+| `FRONTEND_BASE_URL` | `https://uadenet-eventos-web-dev.vercel.app` | `https://uadenet-eventos-web.vercel.app`: seteada explícita, porque es la base de los links de los avisos que llegan a los portales |
 
 `CORE_GATEWAY_SECRET` queda sin definir a propósito: el guard también exigiría la firma del gateway en los pedidos con Bearer, y la web no firma, así que rompería el login. Sin el secreto, con CORE real la API rechaza los headers `X-User-*` y solo acepta Bearer.
 
