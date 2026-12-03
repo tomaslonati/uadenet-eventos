@@ -68,7 +68,8 @@ Estado al 10/11/2026. Nada de esto bloquea la demo contra el CORE simulado; sí 
 
 | Con quién | Pendiente | Impacto si no se resuelve |
 |---|---|---|
-| CORE | Confirmar los tipos de notificación `EVENT_RESCHEDULED` y `EVENT_CANCELLED` (hoy los inventamos nosotros) | Contra el CORE real, los avisos de reprogramación y cancelación no llegan al alumno; el resto del flujo funciona |
+| CORE | Confirmar por escrito los tipos de notificación `EVENT_RESCHEDULED` y `EVENT_CANCELLED` (los propusimos nosotros; el CORE real ya los acepta, verificado en dev el 2/12/2026) | Si CORE los dejara de aceptar, los avisos de reprogramación y cancelación no llegan al alumno; el resto del flujo funciona |
+| Grupo 1 (M1) | Aceptar `/eventos/{id}` además de `/events/{id}`, navegar también los tipos `EVENT_RESCHEDULED` y `EVENT_CANCELLED`, y fijar `VITE_EVENTOS_URL` en `https://uadenet-eventos-web.vercel.app` (URL confirmada por nosotros el 3/12/2026) | Los avisos de Eventos se ven en la campanita pero no llevan al detalle del evento |
 | CORE | Un usuario de prueba con rol `OPERATIONS_ADMIN` real (hoy se entra como administrativo por el mapeo de roles) | No se valida el camino real del permiso `campus-events:manage` |
 | CORE | Saldo en las billeteras de prueba (o habilitar la acreditación de prueba) | El flujo pago y los reembolsos no se pueden probar contra el CORE real, solo contra el simulado |
 | CORE | Semántica de reintento de una reversa y derivación de la `Idempotency-Key` | Hoy cada intento usa una clave nueva y la seguridad contra el doble reembolso depende de `conciliarPorReferencia`; con una clave derivada del `transactionId` sería más simple |
