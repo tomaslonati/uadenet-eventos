@@ -134,6 +134,50 @@ describe('EventosService', () => {
     );
   });
 
+  it('manda a Analítica el precio vigente y el tipo del evento como categoría', async () => {
+    seleccionar
+      .mockReturnValueOnce(
+        filaLocacion([{ id: 'l1', sede: 'Monserrat', aptoEventos: true }]),
+      )
+      .mockReturnValueOnce(solapamiento([]));
+    const pago = {
+      ...evento,
+      esPago: true,
+      categoriaPrecio: 'especial',
+      descripcion: '[Seminario | Dra. Pérez]\nCharla abierta',
+    };
+    insertar.mockReturnValue({
+      values: () => ({ returning: () => Promise.resolve([pago]) }),
+    });
+
+    await service.crear({
+      ...datos,
+      esPago: true,
+      categoriaPrecio: 'especial',
+    });
+
+    expect(eventoCreado).toHaveBeenCalledWith(
+      expect.objectContaining({ precio: 12_500, categoria: 'seminario' }),
+    );
+  });
+
+  it('un evento gratuito o sin tipo en la descripción sale con precio 0 y sin categoría', async () => {
+    seleccionar
+      .mockReturnValueOnce(
+        filaLocacion([{ id: 'l1', sede: 'Monserrat', aptoEventos: true }]),
+      )
+      .mockReturnValueOnce(solapamiento([]));
+    insertar.mockReturnValue({
+      values: () => ({ returning: () => Promise.resolve([evento]) }),
+    });
+
+    await service.crear(datos);
+
+    expect(eventoCreado).toHaveBeenCalledWith(
+      expect.objectContaining({ precio: 0, categoria: null }),
+    );
+  });
+
   it('rechaza con ConflictException si no hay tarifa vigente para la categoría del evento pago', async () => {
     seleccionar.mockReturnValueOnce(
       filaLocacion([{ id: 'l1', sede: 'Monserrat', aptoEventos: true }]),

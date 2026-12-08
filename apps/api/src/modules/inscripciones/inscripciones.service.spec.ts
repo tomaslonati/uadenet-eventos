@@ -149,6 +149,7 @@ describe('InscripcionesService', () => {
       usuarioId: 'seed-admin-demo',
       rol: 'administrativo',
       pagoConfirmado: false,
+      monto: 0,
     });
   });
 

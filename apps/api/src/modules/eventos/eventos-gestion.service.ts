@@ -259,7 +259,7 @@ export class EventosGestionService {
     }
 
     if (reprogramado || cambios.cupoMaximo !== undefined) {
-      this.analiticaService.eventoModificado({
+      await this.analiticaService.eventoModificado({
         eventoId,
         locacionId,
         sede: locacion.sede,
@@ -374,7 +374,7 @@ export class EventosGestionService {
     const resumen = await this.resumenDeCancelacion(eventoId);
 
     if (primeraVez) {
-      this.analiticaService.eventoCancelado({
+      await this.analiticaService.eventoCancelado({
         eventoId,
         motivo,
         inscriptosAfectados: resumen.inscriptosAfectados,

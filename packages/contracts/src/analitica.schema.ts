@@ -21,6 +21,10 @@ export const eventoCreadoSchema = z.object({
   fechaFin: fecha,
   esPago: z.boolean(),
   categoriaPrecio: categoriaPrecioSchema.nullable(),
+  /** Precio de inscripción en pesos enteros; `0` si el evento es gratuito. */
+  precio: z.number().int().nonnegative(),
+  /** Tipo del evento (workshop, seminario, congreso, charla) para que Analítica agrupe por categoría. */
+  categoria: z.string().nullable(),
   emitidoEn: fecha,
 });
 
@@ -54,6 +58,8 @@ export const inscripcionRegistradaSchema = z.object({
   usuarioId: z.string(),
   rol: rolSchema,
   pagoConfirmado: z.boolean(),
+  /** Pesos cobrados en esta inscripción; `0` si fue gratuita. */
+  monto: z.number().int().nonnegative(),
   emitidoEn: fecha,
 });
 
@@ -66,12 +72,23 @@ export const asistenciaConfirmadaSchema = z.object({
   emitidoEn: fecha,
 });
 
+/** El creador deshizo un ingreso ya registrado. */
+export const asistenciaRevertidaSchema = z.object({
+  tipo: z.literal("asistencia.revertida"),
+  inscripcionId: z.uuid(),
+  eventoId: z.uuid(),
+  usuarioId: z.string(),
+  revertidaEn: fecha,
+  emitidoEn: fecha,
+});
+
 export const eventoAnaliticaSchema = z.discriminatedUnion("tipo", [
   eventoCreadoSchema,
   eventoModificadoSchema,
   eventoCanceladoSchema,
   inscripcionRegistradaSchema,
   asistenciaConfirmadaSchema,
+  asistenciaRevertidaSchema,
 ]);
 
 export type EventoCreado = z.infer<typeof eventoCreadoSchema>;
@@ -79,4 +96,5 @@ export type EventoModificado = z.infer<typeof eventoModificadoSchema>;
 export type EventoCancelado = z.infer<typeof eventoCanceladoSchema>;
 export type InscripcionRegistrada = z.infer<typeof inscripcionRegistradaSchema>;
 export type AsistenciaConfirmada = z.infer<typeof asistenciaConfirmadaSchema>;
+export type AsistenciaRevertida = z.infer<typeof asistenciaRevertidaSchema>;
 export type EventoAnalitica = z.infer<typeof eventoAnaliticaSchema>;
