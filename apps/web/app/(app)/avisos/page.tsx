@@ -26,6 +26,21 @@ function fechaHora(iso: string): string {
   }).format(new Date(iso));
 }
 
+// CORE redacta el recordatorio en inglés y con la fecha en ISO. Si cambia la
+// redacción y deja de coincidir, el aviso se muestra tal como llega.
+function enCastellano(aviso: NotificacionApi): { title: string; message: string } {
+  const partes =
+    aviso.type === "EVENT_REMINDER"
+      ? /^(.+) starts on (\d{4}-\d{2}-\d{2}T[\d:.]+Z)$/.exec(aviso.message)
+      : null;
+  if (!partes) return aviso;
+  const [, evento, inicio] = partes;
+  return {
+    title: "Se acerca un evento",
+    message: `«${evento}» empieza el ${fechaHora(inicio!)}.`,
+  };
+}
+
 export default function Avisos() {
   const { accessToken, cargandoDatos } = useSesion();
   const [avisos, setAvisos] = useState<NotificacionApi[] | null>(null);
@@ -62,6 +77,7 @@ export default function Avisos() {
         <ul className={estilos.lista}>
           {avisos.map((aviso) => {
             const etiqueta = ETIQUETA_TIPO[aviso.type];
+            const texto = enCastellano(aviso);
             return (
               <li
                 key={aviso.id}
@@ -73,8 +89,8 @@ export default function Avisos() {
                   ) : null}
                   <span className={estilos.fecha}>{fechaHora(aviso.createdAt)}</span>
                 </div>
-                <span className={estilos.titulo}>{aviso.title}</span>
-                <p className={estilos.mensaje}>{aviso.message}</p>
+                <span className={estilos.titulo}>{texto.title}</span>
+                <p className={estilos.mensaje}>{texto.message}</p>
                 {aviso.actionUrl ? (
                   <a className={estilos.enlace} href={aviso.actionUrl}>
                     Ver el evento
