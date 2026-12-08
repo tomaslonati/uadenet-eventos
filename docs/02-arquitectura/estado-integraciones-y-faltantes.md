@@ -22,7 +22,7 @@ La integración completa con CORE está implementada de punta a punta en `apps/a
 | **Conciliación por referencia** | `GET /internal/v1/wallet-transactions/by-reference` | `SaldoService.conciliarPorReferencia()` | Invocado automáticamente ante `409 DUPLICATE_REFERENCE` o corte de red durante el débito para recuperar la transacción confirmada (`transactionId`, `status`, `balanceAfter`, `originalTransactionId`) sin cobrar dos veces. |
 | **Reversión (Compensación y reembolsos)** | `POST /internal/v1/wallet-transactions/{transactionId}/reversals` | `SaldoService.revertir()` | La usan tres flujos: la compensación si falla la persistencia local de la inscripción tras un débito exitoso (`InscripcionesService`), la cancelación de la propia inscripción y la cancelación del evento (`EventosGestionService`). Cada intento envía un `Idempotency-Key` UUID nuevo; la protección contra devolver dos veces es consultar antes `conciliarPorReferencia` y no revertir si ya está `REVERSED`. |
 | **Publicación de eventos al bus** | `POST /internal/v1/events` | `AnaliticaService` + `NotificacionesService` | Envía el sobre estándar v1 (`specVersion: "1.0"`, `eventId`, `eventType`, `source: "events"`, `occurredAt`, `subject`, `correlationId`, `actor: { type: "service", id: "events-service" }`, `data`). |
-| **Recordatorio al alumno (HU7)** | `POST /internal/v1/events` (`evento.recordatorio.v1`) | `NotificacionesService` + `RecordatoriosService` | El worker `RecordatoriosService` busca inscripciones activas a eventos publicados que inician en 7 días y publica el evento con la URL del detalle; CORE lo convierte en notificación. No se manda la notificación directa: duplicaba el recordatorio (W-06). |
+| **Recordatorio al alumno (HU7)** | `POST /internal/v1/events` (`events.reminder.requested.v1`) | `NotificacionesService` + `RecordatoriosService` | El worker `RecordatoriosService` busca inscripciones activas a eventos publicados que inician en 7 días y publica el evento (uno por alumno, con `detailsUrl`); CORE lo convierte en notificación. `enviarRecordatorio` devuelve `true` solo si CORE aceptó el evento, así que el cron informa los recordatorios reales. No se manda la notificación directa: duplicaba el recordatorio (W-06). |
 | **Avisos de reprogramación y cancelación** | `POST /internal/v1/notifications` | `NotificacionesService.enviarAviso()` | Una notificación por inscripto con `type: "EVENT_RESCHEDULED"` o `"EVENT_CANCELLED"` y `sourceReference` único por cambio. Nunca lanza: si CORE no responde o rechaza el tipo, se registra un warning y el cambio sobre el evento queda hecho. El alumno los ve en `/avisos` (`GET /api/v1/usuarios/me/notificaciones`). |
 
 ---
@@ -52,13 +52,17 @@ La integración con Backoffice Administrativo está alineada al contrato oficial
 ## 3. Analítica Institucional
 
 ### Situación actual
-`AnaliticaService` (`apps/api/src/common/analitica/analitica.service.ts`) valida los 5 eventos de dominio con `@repo/contracts/src/analitica.schema.ts`, los envuelve en el sobre estándar de CORE (`coreEventEnvelopeSchema`, `specVersion: "1.0"`) y los publica en `POST /internal/v1/events` con sufijo `.v1` para su distribución por RabbitMQ:
+`AnaliticaService` (`apps/api/src/common/analitica/analitica.service.ts`) valida los eventos de dominio con `@repo/contracts/src/analitica.schema.ts`, los traduce al **catálogo del bus de CORE** (nombres y campos en inglés, `price` y `amount` como texto con dos decimales, `source: "events"`, `userId` = UUID de CORE) y los publica en `POST /internal/v1/events` con el sobre estándar v1. Espera el envío (en Vercel la función se congela al responder), no llama a CORE sin token de servicio y registra el cuerpo del 4xx cuando CORE rechaza un evento. Nunca lanza: un evento que no sale no deshace la operación. Ver [ADR 0020](../decisions/0020-eventos-al-bus-con-el-catalogo-de-core.md).
 
-1. **`evento.creado`** (`evento.creado.v1`) — emitido en `EventosService.crear()`.
-2. **`inscripcion.registrada`** (`inscripcion.registrada.v1`) — emitido en `InscripcionesService.crear()` con el `usuarioId` y `rol` reales del JWT.
-3. **`asistencia.confirmada`** (`asistencia.confirmada.v1`) — emitido en `AsistenciaService.registrar()`.
-4. **`evento.modificado`** (`evento.modificado.v1`) — emitido en `EventosGestionService.actualizar()` cuando cambia la fecha, el horario, la locación o el cupo. *Nuevo, pendiente de confirmar con Analítica.*
-5. **`evento.cancelado`** (`evento.cancelado.v1`) — emitido una sola vez en `EventosGestionService.cancelar()`. *Nuevo, pendiente de confirmar con Analítica.*
+| Origen en el módulo | Evento en el bus | Campos de `data` |
+|---|---|---|
+| `EventosService.crear()` | `events.event.created.v1` | `eventId, title, locationId, startAt, endAt, capacity, price, currency, category` |
+| `InscripcionesService.crear()` | `events.registration.completed.v1` | `eventId, registrationId, userId, amount, currency` |
+| `AsistenciaService.registrar()` | `events.attendance.recorded.v1` | `eventId, userId, present: true, checkedAt` |
+| `AsistenciaService.revertir()` | `events.attendance.recorded.v1` | `eventId, userId, present: false, checkedAt` |
+| `RecordatoriosService` (cron) | `events.reminder.requested.v1` | `eventId, userId, title, startAt, detailsUrl` |
+
+`evento.modificado` y `evento.cancelado` se siguen registrando en memoria, pero **no se envían**: no están en el catálogo de CORE (respondería 400) y ningún módulo los consume. Si alguno los necesita, CORE los cataloga como `events.event.updated.v1` y `events.event.cancelled.v1`, y se agrega la traducción en `aCatalogoCore`.
 
 ---
 
@@ -73,7 +77,7 @@ Estado al 10/11/2026. Nada de esto bloquea la demo contra el CORE simulado; sí 
 | CORE | Un usuario de prueba con rol `OPERATIONS_ADMIN` real (hoy se entra como administrativo por el mapeo de roles) | No se valida el camino real del permiso `campus-events:manage` |
 | CORE | Saldo en las billeteras de prueba (o habilitar la acreditación de prueba) | El flujo pago y los reembolsos no se pueden probar contra el CORE real, solo contra el simulado |
 | CORE | Semántica de reintento de una reversa y derivación de la `Idempotency-Key` | Hoy cada intento usa una clave nueva y la seguridad contra el doble reembolso depende de `conciliarPorReferencia`; con una clave derivada del `transactionId` sería más simple |
-| Analítica | Confirmar que esperan `evento.modificado` y `evento.cancelado` | Sin confirmar, sus métricas de frecuencia/presentismo no descuentan eventos cancelados |
+| Analítica | Si necesitan `evento.modificado` y `evento.cancelado`, pedir que CORE los catalogue (hoy no se envían) | Sus métricas de frecuencia/presentismo no descuentan eventos cancelados; los ausentes se calculan como inscriptos menos presentes |
 | Backoffice | Cargar `BACKOFFICE_BASE_URL` (servidor de integración) en Production antes de pasar `dev → main` | En dev ya corre contra el Backoffice real. Prod sigue con `BackofficeMockController` hasta cargar la variable; la tabla `locaciones` es compartida, ver [ADR 0019](../decisions/0019-unificar-dev-y-prod-con-integraciones-reales.md) |
 | Interno | Definir `CRON_SECRET` en Vercel (proyecto de la API, entorno Production) y mergear a `main` | El recordatorio (HU7) y la sincronización de locaciones los dispara un cron diario de Vercel ([ADR 0016](../decisions/0016-cron-diario-de-vercel.md)), implementado. Vercel solo ejecuta crons en producción y el endpoint rechaza todo mientras no exista el secreto |
 | Interno | Propagación de cambios de tarifa en Vercel | `TarifasService` ya refresca cada 5 minutos en instancias warm (`TTL_CACHE_MS`) y aplica cooldown ante fallas de red/`429`; solo puede haber una demora de hasta 5 minutos por instancia warm si cambia una tarifa en Backoffice |
