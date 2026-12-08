@@ -33,9 +33,9 @@ const TITULO_AVISO: Record<AvisoEvento['tipo'], string> = {
 /**
  * Envía notificaciones de eventos hacia CORE: recordatorios (HU7), y avisos de
  * reprogramación o cancelación (`enviarAviso`). El recordatorio va solo como evento
- * en el bus (`POST /internal/v1/events`, `eventType: 'evento.recordatorio.v1'`): CORE lo
- * convierte en la notificación del alumno. Mandar además la notificación directa
- * duplicaba el recordatorio.
+ * en el bus (`POST /internal/v1/events`, `eventType: 'events.reminder.requested.v1'`, uno por
+ * alumno): CORE lo convierte en la notificación del alumno. Mandar además la notificación
+ * directa la duplicaría, y con otro nombre de evento CORE lo rechaza con 400.
  */
 @Injectable()
 export class NotificacionesService {
@@ -61,41 +61,61 @@ export class NotificacionesService {
       this.enviados.shift();
     }
 
-    const baseUrl = obtenerCoreBaseUrl();
-    const token = await this.tokenService?.obtenerToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    const envelope = coreEventEnvelopeSchema.parse({
-      specVersion: '1.0',
-      eventId: randomUUID(),
-      eventType: 'evento.recordatorio.v1',
-      source: 'events',
-      occurredAt: new Date().toISOString(),
-      subject: recordatorio.eventoId,
-      correlationId: randomUUID(),
-      causationId: null,
-      actor: {
-        type: 'service',
-        id: env.CORE_CLIENT_ID,
-      },
-      data: recordatorio,
-    });
-
     try {
-      const resEvent = await fetchCore(`${baseUrl}/internal/v1/events`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(envelope),
-        signal: AbortSignal.timeout(5_000),
+      const token = await this.tokenService?.obtenerToken();
+      if (this.tokenService && !token) {
+        this.logger.error(
+          `No hay token de servicio de CORE: el recordatorio de ${recordatorio.usuarioId} no se publicó.`,
+        );
+        return false;
+      }
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const envelope = coreEventEnvelopeSchema.parse({
+        specVersion: '1.0',
+        eventId: randomUUID(),
+        eventType: 'events.reminder.requested.v1',
+        source: 'events',
+        occurredAt: new Date().toISOString(),
+        subject: recordatorio.eventoId,
+        correlationId: randomUUID(),
+        causationId: null,
+        actor: {
+          type: 'service',
+          id: env.CORE_CLIENT_ID,
+        },
+        data: {
+          eventId: recordatorio.eventoId,
+          userId: recordatorio.usuarioId,
+          title: recordatorio.titulo,
+          startAt: recordatorio.fechaInicio,
+          detailsUrl: recordatorio.url,
+        },
       });
 
-      return resEvent.ok;
+      const res = await fetchCore(
+        `${obtenerCoreBaseUrl()}/internal/v1/events`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(envelope),
+          signal: AbortSignal.timeout(5_000),
+        },
+      );
+
+      if (!res.ok) {
+        const detalle = await res.text().catch(() => '');
+        this.logger.warn(
+          `CORE respondió ${res.status} al publicar el recordatorio de ${recordatorio.usuarioId}: ${detalle.slice(0, 300)}`,
+        );
+      }
+      return res.ok;
     } catch (err) {
       this.logger.warn(
         `No se pudo entregar recordatorio a CORE para ${recordatorio.usuarioId}: ${String(err)}`,

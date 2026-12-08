@@ -41,6 +41,19 @@ function leerHeader(
   return valor;
 }
 
+/** Cuánto puede desviarse `X-Core-Timestamp` del reloj de este servidor: una firma capturada no sirve para siempre. */
+const TOLERANCIA_TIMESTAMP_MS = 5 * 60_000;
+
+/** El gateway puede mandar segundos o milisegundos desde la época, o una fecha ISO. */
+function leerInstanteMs(valor: string): number | null {
+  const numero = Number(valor);
+  if (valor.trim() !== '' && Number.isFinite(numero)) {
+    return numero < 1e12 ? numero * 1000 : numero;
+  }
+  const fecha = Date.parse(valor);
+  return Number.isNaN(fecha) ? null : fecha;
+}
+
 function separarLista(valor?: string): string[] {
   if (!valor) {
     return [];
@@ -113,6 +126,11 @@ export class CoreJwtGuard implements CanActivate {
       }
       const token = authHeader.slice('Bearer '.length).trim();
       const claims = await this.jwksService.verificarToken(token);
+      if (claims.sub.startsWith('service:')) {
+        throw new UnauthorizedException(
+          'Un token de servicio no puede usarse en rutas de usuario.',
+        );
+      }
       usuario = this.construirDesdeClaimsYHeaders(
         claims,
         headers,
@@ -189,17 +207,9 @@ export class CoreJwtGuard implements CanActivate {
     correlationId: string,
     token: string,
   ): UsuarioAutenticado {
-    const rolesHeader = separarLista(leerHeader(headers, 'x-user-roles'));
-    const permsHeader = separarLista(leerHeader(headers, 'x-user-permissions'));
-    const careersHeader = separarLista(
-      leerHeader(headers, 'x-user-career-ids'),
-    );
-
-    const roles = claims.roles.length > 0 ? claims.roles : rolesHeader;
-    const permissions =
-      claims.permissions.length > 0 ? claims.permissions : permsHeader;
-    const careerIds =
-      claims.careerIds.length > 0 ? claims.careerIds : careersHeader;
+    // Roles y permisos salen solo del token: un token sin roles (el de un servicio) no puede
+    // tomarlos de X-User-Roles, que escribe quien hace el pedido.
+    const { roles, permissions, careerIds } = claims;
     const rol = mapearRolDominio(roles, permissions, claims.rol);
     const email =
       claims.email ??
@@ -244,6 +254,16 @@ export class CoreJwtGuard implements CanActivate {
     if (!firmaRecibida || !timestamp) {
       throw new UnauthorizedException(
         'Faltan headers de firma del Gateway de CORE (X-Core-Signature / X-Core-Timestamp).',
+      );
+    }
+
+    const instante = leerInstanteMs(timestamp);
+    if (
+      instante === null ||
+      Math.abs(Date.now() - instante) > TOLERANCIA_TIMESTAMP_MS
+    ) {
+      throw new UnauthorizedException(
+        'X-Core-Timestamp fuera de la ventana permitida (5 minutos).',
       );
     }
 
