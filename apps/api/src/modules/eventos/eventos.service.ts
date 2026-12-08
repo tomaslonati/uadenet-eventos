@@ -38,6 +38,12 @@ const columnas = {
   locacion: { nombre: locaciones.nombre, sede: locaciones.sede },
 };
 
+/** El front guarda el tipo del evento al inicio de la descripción, como `[Workshop | Disertante]`. */
+function categoriaDeDescripcion(descripcion: string): string | null {
+  const tipo = /^\[([^|\]]+)\|/.exec(descripcion)?.[1]?.trim();
+  return tipo ? tipo.toLowerCase() : null;
+}
+
 @Injectable()
 export class EventosService {
   constructor(
@@ -68,9 +74,10 @@ export class EventosService {
       );
     }
 
+    let precio = 0;
     if (datos.esPago && datos.categoriaPrecio) {
       await this.tarifasService.asegurarCargado?.();
-      this.tarifasService.exigirPrecio(datos.categoriaPrecio);
+      precio = this.tarifasService.exigirPrecio(datos.categoriaPrecio);
     }
 
     const conflicto = await db
@@ -98,7 +105,7 @@ export class EventosService {
       .returning();
     const creado = creados[0]!;
 
-    this.analiticaService.eventoCreado({
+    await this.analiticaService.eventoCreado({
       eventoId: creado.id,
       titulo: creado.titulo,
       locacionId: creado.locacionId,
@@ -108,6 +115,8 @@ export class EventosService {
       fechaFin: creado.fechaFin.toISOString(),
       esPago: creado.esPago,
       categoriaPrecio: creado.categoriaPrecio,
+      precio,
+      categoria: categoriaDeDescripcion(creado.descripcion),
     });
 
     return creado;

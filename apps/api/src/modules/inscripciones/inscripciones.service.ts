@@ -147,12 +147,13 @@ export class InscripcionesService {
       throw new ConflictException(conflicto);
     }
 
-    this.analiticaService.inscripcionRegistrada({
+    await this.analiticaService.inscripcionRegistrada({
       inscripcionId: creada.id,
       eventoId: creada.eventoId,
       usuarioId: creada.usuarioId,
       rol: usuario.rol,
       pagoConfirmado: creada.pagoConfirmado,
+      monto: creada.montoCobrado ?? 0,
     });
 
     return creada;

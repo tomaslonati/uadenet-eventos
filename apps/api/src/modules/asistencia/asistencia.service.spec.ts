@@ -62,12 +62,14 @@ describe('AsistenciaService', () => {
   };
 
   const asistenciaConfirmada = jest.fn();
+  const asistenciaRevertida = jest.fn();
   let service: AsistenciaService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     const analitica = {
       asistenciaConfirmada,
+      asistenciaRevertida,
       eventoPublicado: jest.fn(),
       inscripcionCreada: jest.fn(),
     } as unknown as AnaliticaService;
@@ -442,12 +444,15 @@ describe('AsistenciaService', () => {
           {
             id: datos.inscripcionId,
             eventoId,
+            usuarioId: 'u-10432',
             eventoCreadoPor: creadorId,
           },
         ]),
       );
       eliminar.mockReturnValueOnce({
-        where: () => Promise.resolve(),
+        where: () => ({
+          returning: () => Promise.resolve([{ id: datos.inscripcionId }]),
+        }),
       });
 
       const res = await service.revertir(
@@ -458,6 +463,33 @@ describe('AsistenciaService', () => {
 
       expect(res.exito).toBe(true);
       expect(eliminar).toHaveBeenCalled();
+      expect(asistenciaRevertida).toHaveBeenCalledWith(
+        expect.objectContaining({
+          inscripcionId: datos.inscripcionId,
+          eventoId,
+          usuarioId: 'u-10432',
+        }),
+      );
+    });
+
+    it('no avisa a Analítica si no había ninguna asistencia para revertir', async () => {
+      seleccionar.mockReturnValueOnce(
+        queryMock([
+          {
+            id: datos.inscripcionId,
+            eventoId,
+            usuarioId: 'u-10432',
+            eventoCreadoPor: creadorId,
+          },
+        ]),
+      );
+      eliminar.mockReturnValueOnce({
+        where: () => ({ returning: () => Promise.resolve([]) }),
+      });
+
+      await service.revertir(datos.inscripcionId, creadorId, eventoId);
+
+      expect(asistenciaRevertida).not.toHaveBeenCalled();
     });
 
     it('rechaza revertir si la inscripción no existe', async () => {
