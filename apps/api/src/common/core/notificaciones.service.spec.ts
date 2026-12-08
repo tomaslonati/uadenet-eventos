@@ -53,6 +53,62 @@ describe('NotificacionesService', () => {
     expect(urlEn(0)).toMatch(/\/internal\/v1\/events$/);
   });
 
+  describe('enviarRecordatorio contra el catálogo de CORE', () => {
+    const recordatorio = {
+      usuarioId: '00000000-0000-4000-8000-000000000102',
+      eventoId: EVENTO_ID,
+      titulo: 'Workshop de Testing',
+      fechaInicio: '2026-10-22T18:00:00.000Z',
+      locacion: 'Aula Magna — Monserrat',
+    };
+
+    it('publica events.reminder.requested.v1 con los campos que pide CORE y sin pasar por /notifications', async () => {
+      await service.enviarRecordatorio(recordatorio);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const llamadas = fetchMock.mock.calls as [string, RequestInit][];
+      const sobre = JSON.parse(llamadas[0]![1].body as string) as {
+        eventType: string;
+        source: string;
+        data: Record<string, unknown>;
+      };
+      expect(sobre.eventType).toBe('events.reminder.requested.v1');
+      expect(sobre.source).toBe('events');
+      expect(sobre.data).toEqual({
+        eventId: EVENTO_ID,
+        userId: '00000000-0000-4000-8000-000000000102',
+        title: 'Workshop de Testing',
+        startAt: '2026-10-22T18:00:00.000Z',
+        detailsUrl: `https://uadenet-eventos-web.vercel.app/eventos/${EVENTO_ID}`,
+      });
+    });
+
+    it('devuelve false si CORE rechaza el evento, para que el cron no lo cuente como enviado', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ code: 'EVENT_SCHEMA_INVALID' }), {
+            status: 400,
+          }),
+        ),
+      );
+
+      await expect(service.enviarRecordatorio(recordatorio)).resolves.toBe(
+        false,
+      );
+    });
+
+    it('devuelve false y no llama a CORE si no hay token de servicio', async () => {
+      const sinToken = new NotificacionesService({
+        obtenerToken: jest.fn().mockResolvedValue(null),
+      } as unknown as CoreTokenService);
+
+      await expect(sinToken.enviarRecordatorio(recordatorio)).resolves.toBe(
+        false,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('enviarAviso', () => {
     const aviso = {
       tipo: 'evento.cancelado' as const,

@@ -191,7 +191,7 @@ export class AsistenciaService {
       throw error;
     }
 
-    this.analiticaService.asistenciaConfirmada({
+    await this.analiticaService.asistenciaConfirmada({
       inscripcionId: registrada.inscripcionId,
       eventoId: inscripcion.eventoId,
       usuarioId: inscripcion.usuarioId,
@@ -210,6 +210,7 @@ export class AsistenciaService {
       .select({
         id: inscripciones.id,
         eventoId: inscripciones.eventoId,
+        usuarioId: inscripciones.usuarioId,
         eventoCreadoPor: eventos.creadoPor,
       })
       .from(inscripciones)
@@ -237,9 +238,19 @@ export class AsistenciaService {
       );
     }
 
-    await db
+    const borradas = await db
       .delete(asistencias)
-      .where(eq(asistencias.inscripcionId, inscripcionId));
+      .where(eq(asistencias.inscripcionId, inscripcionId))
+      .returning({ id: asistencias.inscripcionId });
+
+    if (borradas.length > 0) {
+      await this.analiticaService.asistenciaRevertida({
+        inscripcionId,
+        eventoId: inscripcion.eventoId,
+        usuarioId: inscripcion.usuarioId,
+        revertidaEn: new Date().toISOString(),
+      });
+    }
 
     return { exito: true };
   }
