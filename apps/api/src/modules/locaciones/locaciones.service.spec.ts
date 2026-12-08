@@ -1,3 +1,4 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import type * as RepoDb from '@repo/db';
 
 const seleccionar = jest.fn();
@@ -120,5 +121,40 @@ describe('LocacionesService', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  describe('si Backoffice falla al listar las sedes', () => {
+    it('responde 503 con un mensaje claro cuando todavía no hay un catálogo guardado', async () => {
+      listarSedesMock.mockRejectedValue(new Error('Backoffice respondió 401'));
+
+      await expect(service.listarSedes()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      await expect(service.listarSedes()).rejects.toThrow(/catálogo de sedes/);
+    });
+
+    it('sirve la última lista conocida y reintenta a los 30 segundos, sin esperar el TTL completo', async () => {
+      jest.useFakeTimers();
+      try {
+        await service.listarSedes();
+        jest.advanceTimersByTime(10 * 60_000);
+        listarSedesMock.mockRejectedValue(new Error('Backoffice caído'));
+
+        const durante = await service.listarSedes();
+        expect(durante).toHaveLength(2);
+        expect(listarSedesMock).toHaveBeenCalledTimes(2);
+
+        await service.listarSedes();
+        expect(listarSedesMock).toHaveBeenCalledTimes(2);
+
+        jest.advanceTimersByTime(30_000);
+        listarSedesMock.mockResolvedValue([{ id: 's3', nombre: 'Sede Sur' }]);
+        await expect(service.listarSedes()).resolves.toEqual([
+          { id: 's3', nombre: 'Sede Sur' },
+        ]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });
