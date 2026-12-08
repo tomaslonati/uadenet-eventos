@@ -16,6 +16,10 @@ import {
 } from './core-crypto';
 
 const TTL_JWKS_MS = 10 * 60_000;
+
+/** Audiencia de los tokens de usuario de CORE, y emisor de los que firma el CORE simulado. */
+const AUDIENCIA_ESPERADA = 'uadenet';
+const EMISOR_CORE_SIMULADO = 'uadenet-core';
 const TIMEOUT_MS = 5_000;
 /** Cada cuánto, como mucho, un token con firma inválida fuerza releer el JWKS (evita que tokens falsos disparen un fetch por pedido). */
 const MIN_REFRESCO_POR_FIRMA_MS = 30_000;
@@ -101,8 +105,32 @@ export class CoreJwksService {
     if (claims.exp !== undefined && claims.exp * 1000 <= Date.now()) {
       throw new UnauthorizedException('El JWT de CORE ha expirado.');
     }
+    this.validarEmisorYAudiencia(claims);
 
     return claims;
+  }
+
+  /** Un JWT firmado con la clave de CORE pero emitido para otro emisor o audiencia no es de este sistema. */
+  private validarEmisorYAudiencia(claims: CoreJwtClaims): void {
+    if (
+      claims.iss !== undefined &&
+      claims.iss.replace(/\/+$/, '') !== this.emisorEsperado()
+    ) {
+      throw new UnauthorizedException('El emisor del JWT no es CORE.');
+    }
+    if (claims.aud !== undefined) {
+      const audiencias = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+      if (!audiencias.includes(AUDIENCIA_ESPERADA)) {
+        throw new UnauthorizedException('El JWT no está emitido para UADEnet.');
+      }
+    }
+  }
+
+  private emisorEsperado(): string {
+    if (env.NODE_ENV === 'test' || !env.CORE_BASE_URL) {
+      return EMISOR_CORE_SIMULADO;
+    }
+    return new URL(env.CORE_BASE_URL).origin;
   }
 
   private puedeRefrescarPorFirma(): boolean {
