@@ -59,6 +59,7 @@ export class EventosService {
       .select({
         id: locaciones.id,
         sede: locaciones.sede,
+        capacidad: locaciones.capacidad,
         aptoEventos: locaciones.aptoEventos,
       })
       .from(locaciones)
@@ -71,6 +72,12 @@ export class EventosService {
     if (!locacion[0]!.aptoEventos) {
       throw new ConflictException(
         'La locación no está habilitada para eventos.',
+      );
+    }
+    // El tope lo pone la capacidad que sincroniza Backoffice (ADR 0013), no el que haya escrito el creador.
+    if (datos.cupoMaximo > locacion[0]!.capacidad) {
+      throw new ConflictException(
+        `La locación admite hasta ${locacion[0]!.capacidad} personas.`,
       );
     }
 
