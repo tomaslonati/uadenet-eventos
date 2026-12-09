@@ -36,7 +36,7 @@ No hay borradores. Que un evento "ya pasó" se resuelve comparando `fechaFin` co
 - `capacidad`
 - `aptoEventos` (boolean) — el catálogo completo de locaciones se sincroniza desde Backoffice Administrativo, incluido este flag (ver [ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md)). No se puede crear un Evento en una locación con `aptoEventos = false`.
 
-`capacidad` es informativa, no se valida contra `Evento.cupoMaximo` — son cosas independientes. El admin es responsable de no poner un cupo mayor a lo que la locación banca; si se decide validarlo más adelante, es un cambio de regla de negocio, no de schema.
+`capacidad` es el tope de `Evento.cupoMaximo` al crear el evento: la API rechaza un cupo mayor y el formulario no deja escribirlo. El valor lo sincroniza Backoffice ([ADR 0013](../decisions/0013-integracion-backoffice-tarifas-y-locaciones.md)), así que el tope se mueve solo si cambia la locación en el catálogo. La edición de un evento ya creado todavía no lo valida.
 
 ### Inscripcion
 - `id`
@@ -65,6 +65,7 @@ No hay borradores. Que un evento "ya pasó" se resuelve comparando `fechaFin` co
 - El recordatorio se dispara cuando `fechaInicio - hoy = 7 días` para cada Inscripción activa.
 - El monto cobrado en una Inscripción se fija al confirmarse contra la tarifa vigente de Backoffice; no se recalcula si la tarifa cambia después.
 - No se puede crear un Evento en una Locación con `aptoEventos = false`.
+- No se puede crear un Evento con `cupoMaximo` mayor a la `capacidad` de su Locación.
 - Un Evento cancelado no ocupa su Locación: otro evento puede reservar ese horario.
 - No se puede inscribir a un Evento cancelado ni registrar asistencia en él.
 - Solo el creador edita o cancela un Evento, y solo mientras está `publicado` y no empezó. Cancelar tampoco se puede si ya hay asistencias registradas.

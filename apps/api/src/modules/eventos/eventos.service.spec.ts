@@ -19,9 +19,19 @@ import { EventosService } from './eventos.service';
 
 /** `.from(locaciones).where(...).limit(1)` — existencia + sede + aptoEventos en crear() */
 const filaLocacion = (
-  filas: { id: string; sede: string; aptoEventos: boolean }[],
+  filas: {
+    id: string;
+    sede: string;
+    aptoEventos: boolean;
+    capacidad?: number;
+  }[],
 ) => ({
-  from: () => ({ where: () => ({ limit: () => Promise.resolve(filas) }) }),
+  from: () => ({
+    where: () => ({
+      limit: () =>
+        Promise.resolve(filas.map((fila) => ({ capacidad: 100, ...fila }))),
+    }),
+  }),
 });
 
 /** `.from(eventos).where(...).limit(1)` — chequeo de solapamiento en crear() */
@@ -211,6 +221,19 @@ describe('EventosService', () => {
     await expect(service.crear(datos)).rejects.toBeInstanceOf(
       ConflictException,
     );
+    expect(insertar).not.toHaveBeenCalled();
+  });
+
+  it('rechaza con ConflictException si el cupo supera la capacidad de la locación', async () => {
+    seleccionar.mockReturnValueOnce(
+      filaLocacion([
+        { id: 'l1', sede: 'Monserrat', aptoEventos: true, capacidad: 40 },
+      ]),
+    );
+
+    await expect(
+      service.crear({ ...datos, cupoMaximo: 41 }),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(insertar).not.toHaveBeenCalled();
   });
 
