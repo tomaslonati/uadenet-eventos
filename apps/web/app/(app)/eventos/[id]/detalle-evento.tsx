@@ -43,6 +43,7 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
   const [eventoDirecto, setEventoDirecto] = useState<Evento | null>(null);
   const [buscando, setBuscando] = useState(false);
   const [procesando, setProcesando] = useState(false);
+  const [saldoCheckout, setSaldoCheckout] = useState<number | null>(null);
   const [dialogo, setDialogo] = useState<Dialogo>(null);
 
   const enCatalogo = catalogo.find((e) => e.id === eventoId);
@@ -92,6 +93,9 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
   const eventosInscriptos = catalogo.filter((e) => estaInscripto(e.id));
   const conflicto = conflictoDe(evento, eventosInscriptos);
   const saldoPosterior = saldo - evento.precio;
+  // Mientras se procesa el pago el saldo del contexto ya baja: el diálogo muestra el que había al abrirlo.
+  const saldoAlAbrir = saldoCheckout ?? saldo;
+  const saldoPosteriorAlAbrir = saldoAlAbrir - evento.precio;
 
   const meta = [
     { clave: "Fecha", valor: `${vista.fechaLarga} de ${anio(evento.fecha)}` },
@@ -169,6 +173,7 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
       return;
     }
     if (evento.precio) {
+      setSaldoCheckout(saldo);
       setDialogo("checkout");
       return;
     }
@@ -313,7 +318,7 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
             </div>
             <div className={estilos.lineaCheckout}>
               <span>Saldo actual</span>
-              <span>{pesos(saldo)}</span>
+              <span>{pesos(saldoAlAbrir)}</span>
             </div>
             <div
               className={`${estilos.lineaCheckout} ${estilos.lineaSecundaria}`}
@@ -327,13 +332,13 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
               <span>Saldo después de la operación</span>
               <span
                 className={`${estilos.saldoPostValor} ${
-                  saldoPosterior < 0 ? estilos.saldoNegativo : ""
+                  saldoPosteriorAlAbrir < 0 ? estilos.saldoNegativo : ""
                 }`}
               >
-                {pesos(Math.max(saldoPosterior, 0))}
+                {pesos(Math.max(saldoPosteriorAlAbrir, 0))}
               </span>
             </div>
-            {saldoPosterior < 0 ? (
+            {saldoPosteriorAlAbrir < 0 ? (
               <p className={estilos.alerta}>
                 Saldo insuficiente. Cargá tu cuenta institucional antes de
                 confirmar.
@@ -343,11 +348,11 @@ export function DetalleEvento({ eventoId }: { eventoId: string }) {
           <ModalPie>
             <Boton onClick={() => setDialogo(null)}>Cancelar</Boton>
             <Boton
-              variante={saldoPosterior < 0 ? "destructivo" : "primario"}
+              variante={saldoPosteriorAlAbrir < 0 ? "destructivo" : "primario"}
               disabled={procesando}
               onClick={confirmarPago}
             >
-              {saldoPosterior < 0
+              {saldoPosteriorAlAbrir < 0
                 ? "Ver mi cuenta"
                 : procesando
                   ? "Procesando pago en CORE…"
