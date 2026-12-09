@@ -11,6 +11,36 @@
 
 Módulo **Eventos Académicos** del sistema UADEnet (TPO Desarrollo de Aplicaciones II, UADE, 2Q 2026). Administrativos gestionan eventos (locación, cupo); estudiantes/docentes/administrativos consultan e inscriben; verificación de asistencia; recordatorio automático. Contexto completo, fechas de entrega y dependencias con otros grupos: [`docs/01-proyecto/overview.md`](docs/01-proyecto/overview.md).
 
+## Estado
+
+Las ocho historias de usuario del [backlog](docs/01-proyecto/backlog.md#estado-de-implementación) están implementadas y funcionan en producción, contra el CORE y el Backoffice reales. Se probaron el 08 y 09/12/2026 con las tres cuentas de prueba (administrativo, docente y estudiante):
+
+| Historia | Qué se probó en producción |
+| :---- | :---- |
+| HU1 crear evento | Alta en distintas sedes y locaciones; rechazo de choque de locación y de un usuario sin permiso |
+| HU2 consultar eventos | Cartelera con búsqueda, filtros, vistas (tarjetas, tabla, agenda) y cambio de sede |
+| HU3 inscripción gratuita | Inscripción, rechazo por cupo completo y por choque de horario del usuario |
+| HU4 inscripción paga | Débito en la billetera de CORE y reembolso al cancelar la inscripción o el evento |
+| HU5 mis inscripciones | Credencial QR, cancelación de la inscripción e historial de las canceladas por el organizador |
+| HU6 registrar asistencia | Registro y reversión de un ingreso desde *Asistencia en vivo* |
+| HU7 recordatorio | Corrida del cron diario: al estudiante le llegó un único aviso, 7 días antes del evento |
+| HU8 ver cupo | Cupo, presentismo y recaudación en la gestión del evento |
+
+Además: edición y cancelación de eventos con reembolso y avisos ([ADR 0015](docs/decisions/0015-ciclo-de-vida-del-evento.md)), recargas de saldo de prueba y avisos de CORE en `/avisos`.
+
+Sin probar en vivo: la lectura del QR con la cámara de un celular (en la prueba se usó la lista manual). Lo que depende de otros grupos (que CORE registre los eventos que publicamos, que el Portal del Estudiante vea los eventos a través del Gateway) está en [`estado-integraciones-y-faltantes.md`](docs/02-arquitectura/estado-integraciones-y-faltantes.md).
+
+## Integraciones
+
+| Con | Para qué | Cómo |
+| :---- | :---- | :---- |
+| CORE (grupo 10) | Login, identidad y permisos | JWT RS256 validado contra el JWKS de CORE. Solo se aceptan tokens de usuario emitidos por CORE para `uadenet`; los roles salen del token, nunca de headers ([ADR 0021](docs/decisions/0021-guard-solo-acepta-tokens-de-usuario-de-core.md)) |
+| CORE | Billetera | Débito al inscribirse a un evento pago y reversa al cancelar, idempotentes |
+| CORE | Avisos | Reprogramación y cancelación por REST; el recordatorio, como evento `events.reminder.requested.v1`. CORE redacta el texto en inglés y `/avisos` lo muestra en castellano |
+| CORE (bus de eventos) | Analítica (grupo 7) y otros módulos | `events.event.created.v1`, `events.registration.completed.v1`, `events.attendance.recorded.v1` y `events.reminder.requested.v1`, con los nombres y campos del catálogo de CORE ([ADR 0020](docs/decisions/0020-eventos-al-bus-con-el-catalogo-de-core.md)) |
+| Backoffice (grupo 8) | Sedes, locaciones y tarifas | Se sincronizan y se guardan en caché; si Backoffice no responde, la API devuelve 503 o la última lista conocida |
+| Gateway de CORE | Portales de otros grupos | El front reenvía `/api/v1/*` a la API, así que el Gateway funciona apuntando a la web o a la API ([ADR 0022](docs/decisions/0022-el-front-reenvia-api-v1-a-la-api.md)) |
+
 ## Stack
 
 Next.js (`apps/web`) + NestJS (`apps/api`) + Drizzle + Supabase (Postgres) + TypeScript, monorepo con Turborepo + pnpm, deploy en Vercel. Detalle en [`docs/02-arquitectura/stack-y-estructura.md`](docs/02-arquitectura/stack-y-estructura.md) y el porqué de cada elección en [`docs/decisions/`](docs/decisions/).
@@ -83,7 +113,7 @@ Estado de `apps/api` visto desde el portal: `http://localhost:3001/health`.
 | Docente | `e.ruiz@uadenet.edu` | `docente.2026` |
 | Estudiante | `t.vidal@uadenet.edu` | `alumno.2026` |
 
-El CORE simulado también acepta las cuentas `test.admin`, `test.docente` y `test.estudiante` (`@uade.edu.ar`) que lista la pantalla de login, con las mismas contraseñas que esa pantalla.
+En **dev y prod** se entra con las cuentas de CORE `test.admin`, `test.docente` y `test.estudiante` (`@uade.edu.ar`), que la pantalla de login lista con sus contraseñas. El CORE simulado también las acepta.
 
 Son credenciales de demo, no secretos: se van del código cuando el acceso se valide contra el directorio de la universidad. La pantalla de login las lista para no tener que abrir el código.
 
@@ -148,7 +178,11 @@ turbo run lint typecheck test build
 
 Dos proyectos de Vercel sobre este repo: `uadenet-eventos-api` (Root Directory `apps/api`) y `uadenet-eventos-web` (`apps/web`). La rama `dev` despliega los entornos de dev y `main` los de prod; el mapa de URLs y de variables está en [`docs/02-arquitectura/diagrama-arquitectura.md`](docs/02-arquitectura/diagrama-arquitectura.md). Dev y prod comparten la base de Supabase: una migration afecta a los dos.
 
-Los procesos periódicos (recordatorios, polling de tarifas, sincronización de locaciones) arrancan con `setInterval` cuando la API corre como proceso largo (`pnpm dev`, `pnpm start`). En Vercel los reemplaza un cron diario (`apps/api/vercel.json`) que llama a `/api/v1/cron/diario`; requiere definir `CRON_SECRET` en el proyecto de la API (entorno Production). Es un solo cron por día porque es lo que admite el plan Hobby ([ADR 0016](docs/decisions/0016-cron-diario-de-vercel.md)).
+Los procesos periódicos (recordatorios, polling de tarifas, sincronización de locaciones) arrancan con `setInterval` cuando la API corre como proceso largo (`pnpm dev`, `pnpm start`). En Vercel los reemplaza un cron diario (`apps/api/vercel.json`) que llama a `/api/v1/cron/diario` todos los días a las 11:00 UTC (08:00 de Argentina), solo en producción. `CRON_SECRET` está definido en el proyecto de la API (entorno Production). Es un solo cron por día porque es lo que admite el plan Hobby ([ADR 0016](docs/decisions/0016-cron-diario-de-vercel.md)).
+
+Para correrlo a mano: en Vercel, proyecto `uadenet-eventos-api` → **Schedules → Cron Jobs** → ⋯ → **Run**. Cada corrida vuelve a enviar los recordatorios del día, así que no conviene repetirla.
+
+`main` recibe los cambios con un PR `dev → main`. Dev y prod usan el mismo CORE y la misma base, así que un evento de prueba creado en dev también se ve en la cartelera de prod.
 
 ## Convenciones
 
