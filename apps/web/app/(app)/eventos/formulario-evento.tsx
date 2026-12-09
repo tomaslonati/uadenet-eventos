@@ -57,9 +57,23 @@ const PASOS = [
 const JORNADA = { desde: "08:00", hasta: "22:00" };
 const HORAS_EJE = ["08", "10", "12", "14", "16", "18", "20", "22"];
 
+/** Porcentaje dentro de la pista, recortado: un horario fuera de la jornada
+ * (00:00, por ejemplo) se apoya en el borde en vez de desbordar el gráfico. */
 function posicion(hora: string): number {
   const inicio = minutos(JORNADA.desde);
-  return ((minutos(hora) - inicio) / (minutos(JORNADA.hasta) - inicio)) * 100;
+  const crudo =
+    ((minutos(hora) - inicio) / (minutos(JORNADA.hasta) - inicio)) * 100;
+  return Math.min(Math.max(crudo, 0), 100);
+}
+
+/** Posición y ancho de una franja en la pista, sin salirse de sus bordes. */
+function tramo(desde: string, hasta: string, anchoMinimo = 0) {
+  const inicio = posicion(desde);
+  const ancho = Math.max(posicion(hasta) - inicio, anchoMinimo);
+  return {
+    left: `${Math.min(inicio, 100 - ancho)}%`,
+    width: `${ancho}%`,
+  };
 }
 
 const OPCIONES = [
@@ -166,18 +180,21 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
   // Al editar, la locación actual sigue ofrecida aunque Backoffice ya no la marque apta.
   const ofrecible = (l: (typeof locaciones)[number]) =>
     l.aptoEventos || l.id === evento?.locacionId;
-  const locacionesDeSede = locaciones.filter(
+  // Si la sede no tiene locaciones ofrecibles no se ofrecen las de otras sedes:
+  // la pantalla dice que no hay ninguna.
+  const catalogoLocaciones = locaciones.filter(
     (l) => ofrecible(l) && l.sede === sedeEfectiva,
   );
-  const catalogoLocaciones =
-    locacionesDeSede.length > 0 ? locacionesDeSede : locaciones.filter(ofrecible);
   const nombresLocaciones = catalogoLocaciones.map((l) => l.nombre);
+  const sinLocaciones = nombresLocaciones.length === 0;
 
   const locacionSeleccionada =
     catalogoLocaciones.find((l) => l.nombre === form.locacion) ??
     catalogoLocaciones[0];
-  const nombreLocacionEfectiva =
-    locacionSeleccionada?.nombre ?? form.locacion;
+  const nombreLocacionEfectiva = locacionSeleccionada?.nombre ?? "";
+  const lugar = nombreLocacionEfectiva
+    ? `${sedeEfectiva} — ${nombreLocacionEfectiva}`
+    : sedeEfectiva;
 
   const editar = (cambios: Partial<Formulario>) =>
     setForm((actual) => ({ ...actual, ...cambios }));
@@ -278,6 +295,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
     enUltimoPaso &&
     (hayConflicto ||
       publicando ||
+      sinLocaciones ||
       cupoPorDebajo ||
       tarifaFaltante ||
       (editando && !hayCambios));
@@ -285,6 +303,10 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
   const avanzar = async () => {
     if (paso === 1 && !form.titulo.trim()) {
       mostrarToast("Ingresá un título para el evento.");
+      return;
+    }
+    if (paso === 2 && sinLocaciones) {
+      mostrarToast(`${sedeEfectiva} no tiene locaciones habilitadas.`);
       return;
     }
     if (!enUltimoPaso) {
@@ -540,31 +562,33 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                       }
                       onCambiar={(valor) => {
                         const primeraLoc = locaciones.find(
-                          (l) => l.aptoEventos && l.sede === valor,
+                          (l) => ofrecible(l) && l.sede === valor,
                         );
                         editar({
                           sede: valor,
-                          ...(primeraLoc ? { locacion: primeraLoc.nombre } : {}),
+                          locacion: primeraLoc?.nombre ?? "",
                         });
                       }}
                     />
                   )}
                 </Campo>
                 <Campo label="Locación">
-                  {(id) => (
-                    <Select
-                      id={id}
-                      etiqueta="Locación"
-                      className={hayConflicto ? claseControlError : claseControl}
-                      valor={nombreLocacionEfectiva}
-                      opciones={
-                        nombresLocaciones.length > 0
-                          ? nombresLocaciones
-                          : [nombreLocacionEfectiva]
-                      }
-                      onCambiar={(valor) => editar({ locacion: valor })}
-                    />
-                  )}
+                  {(id) =>
+                    sinLocaciones ? (
+                      <p id={id} className={claseSoloLectura}>
+                        Sin locaciones disponibles
+                      </p>
+                    ) : (
+                      <Select
+                        id={id}
+                        etiqueta="Locación"
+                        className={hayConflicto ? claseControlError : claseControl}
+                        valor={nombreLocacionEfectiva}
+                        opciones={nombresLocaciones}
+                        onCambiar={(valor) => editar({ locacion: valor })}
+                      />
+                    )
+                  }
                 </Campo>
                 <Campo label="Cupo máximo">
                   {(id) => (
@@ -587,6 +611,12 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                 </p>
               ) : null}
 
+              {sinLocaciones ? (
+                <p className={estilos.avisoCampo} role="status">
+                  {sedeEfectiva} no tiene locaciones habilitadas para eventos.
+                  Elegí otra sede o pedí que la habiliten en Backoffice.
+                </p>
+              ) : (
               <div className={estilos.ocupacion}>
                 <div className={estilos.ocupacionHeader}>
                   <span className={estilos.ocupacionTitulo}>
@@ -601,10 +631,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     <div
                       key={`${reserva.titulo}-${reserva.desde}`}
                       className={estilos.reserva}
-                      style={{
-                        left: `${posicion(reserva.desde)}%`,
-                        width: `${posicion(reserva.hasta) - posicion(reserva.desde)}%`,
-                      }}
+                      style={tramo(reserva.desde, reserva.hasta)}
                     >
                       {reserva.titulo}
                     </div>
@@ -613,10 +640,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     className={`${estilos.nuevo} ${
                       hayConflicto ? estilos.nuevoEnConflicto : ""
                     }`}
-                    style={{
-                      left: `${posicion(form.desde)}%`,
-                      width: `${Math.max(posicion(form.hasta) - posicion(form.desde), 4)}%`,
-                    }}
+                    style={tramo(form.desde, form.hasta, 4)}
                   >
                     Nuevo
                   </div>
@@ -627,6 +651,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                   ))}
                 </div>
               </div>
+              )}
 
               {choque ? (
                 <div className={estilos.conflicto}>
@@ -661,7 +686,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     </div>
                   ) : null}
                 </div>
-              ) : (
+              ) : sinLocaciones ? null : (
                 <div className={estilos.disponible}>
                   <span className={estilos.puntoOk} />
                   <span className={estilos.disponibleTexto}>
@@ -861,7 +886,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                 {fechaLarga(form.fecha)} · {rango}
               </span>
               <span>
-                {sedeEfectiva} — {nombreLocacionEfectiva}
+                {lugar}
               </span>
             </div>
             <Cupo
@@ -904,7 +929,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                   <span>
                     {evento.sede} — {evento.locacion}
                     {" → "}
-                    {sedeEfectiva} — {nombreLocacionEfectiva}
+                    {lugar}
                   </span>
                 </li>
               ) : null}
