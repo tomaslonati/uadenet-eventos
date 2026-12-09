@@ -226,7 +226,15 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
     ? tarifas[form.categoriaPrecio]
     : 0;
   const tarifaFaltante = form.arancelado && precioNumero === null;
-  const cupoNumero = soloNumeros(form.cupo);
+  // El cupo no puede pasar la capacidad que Backoffice sincroniza para la locación.
+  const capacidad = locacionSeleccionada?.capacidad;
+  const cupoTipeado = soloNumeros(form.cupo);
+  const cupoNumero = Math.min(
+    cupoTipeado,
+    capacidad ?? Number.POSITIVE_INFINITY,
+  );
+  const cupoVisible =
+    cupoNumero < cupoTipeado ? String(cupoNumero) : form.cupo;
   const rango = horario(form.desde, form.hasta);
   const cupoPorDebajo = editando && cupoNumero < inscriptos;
   const pagoBloqueado = editando && inscriptos > 0;
@@ -566,13 +574,19 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     />
                   )}
                 </Campo>
-                <Campo label="Cupo máximo">
+                <Campo
+                  label={
+                    capacidad !== undefined
+                      ? `Cupo máximo (hasta ${capacidad})`
+                      : "Cupo máximo"
+                  }
+                >
                   {(id) => (
                     <input
                       id={id}
                       inputMode="numeric"
                       className={claseControl}
-                      value={form.cupo}
+                      value={cupoVisible}
                       onChange={(evento) =>
                         editar({ cupo: evento.target.value })
                       }
@@ -865,7 +879,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
               </span>
             </div>
             <Cupo
-              texto={`${inscriptos} / ${form.cupo} inscriptos`}
+              texto={`${inscriptos} / ${cupoNumero} inscriptos`}
               porcentaje={
                 cupoNumero > 0
                   ? Math.min(100, Math.round((inscriptos / cupoNumero) * 100))
