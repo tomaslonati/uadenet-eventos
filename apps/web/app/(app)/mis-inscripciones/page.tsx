@@ -15,7 +15,11 @@ import {
 } from "@/components/ui/modal";
 import { Encabezado, EstadoVacio, Seccion } from "@/components/ui/pantalla";
 import { hoyIso, type Evento } from "@/lib/api";
-import { codigoCredencial, puedeCancelarInscripcion } from "@/lib/dominio";
+import {
+  codigoCredencial,
+  haFinalizado,
+  puedeCancelarInscripcion,
+} from "@/lib/dominio";
 import {
   anio,
   diasEntre,
@@ -56,6 +60,9 @@ export default function MisInscripciones() {
     .map((id) => catalogo.find((e) => e.id === id))
     .filter((evento): evento is Evento => Boolean(evento))
     .sort((a, b) => {
+      // Los eventos que ya terminaron van al final: "el próximo" no puede ser uno pasado.
+      const finalizados = Number(haFinalizado(a)) - Number(haFinalizado(b));
+      if (finalizados) return finalizados;
       const fechaA = `${a.fecha}T${a.desde || "00:00"}`;
       const fechaB = `${b.fecha}T${b.desde || "00:00"}`;
       return fechaA.localeCompare(fechaB) || a.titulo.localeCompare(b.titulo);

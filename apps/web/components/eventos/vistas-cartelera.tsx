@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { BarraCupo, Cupo } from "@/components/ui/controles";
+import { anio } from "@/lib/formato";
 import type { EventoVista } from "@/lib/vista-evento";
 
 import estilos from "./eventos.module.css";
@@ -97,15 +98,19 @@ export function VistaTabla({ eventos }: { eventos: EventoVista[] }) {
   );
 }
 
-export type GrupoMes = { mes: string; eventos: EventoVista[] };
+export type GrupoMes = { mes: string; anio: string; eventos: EventoVista[] };
 
 /** Agrupa por mes conservando el orden cronológico del listado. */
 export function agruparPorMes(eventos: EventoVista[]): GrupoMes[] {
   const grupos: GrupoMes[] = [];
   for (const evento of eventos) {
-    const grupo = grupos.find((candidato) => candidato.mes === evento.mes);
+    const anioEvento = anio(evento.fecha);
+    const grupo = grupos.find(
+      (candidato) =>
+        candidato.mes === evento.mes && candidato.anio === anioEvento,
+    );
     if (grupo) grupo.eventos.push(evento);
-    else grupos.push({ mes: evento.mes, eventos: [evento] });
+    else grupos.push({ mes: evento.mes, anio: anioEvento, eventos: [evento] });
   }
   return grupos;
 }
@@ -114,9 +119,9 @@ export function VistaAgenda({ eventos }: { eventos: EventoVista[] }) {
   return (
     <div className={estilos.agenda}>
       {agruparPorMes(eventos).map((grupo) => (
-        <div key={grupo.mes} className={estilos.grupo}>
+        <div key={`${grupo.anio}-${grupo.mes}`} className={estilos.grupo}>
           <div className={estilos.grupoMes}>
-            <span className={estilos.grupoMesNombre}>{grupo.mes} 2026</span>
+            <span className={estilos.grupoMesNombre}>{grupo.mes} {grupo.anio}</span>
             <span className={estilos.grupoMesCuenta}>
               {grupo.eventos.length}{" "}
               {grupo.eventos.length === 1 ? "evento" : "eventos"}
