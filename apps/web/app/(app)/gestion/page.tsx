@@ -96,7 +96,7 @@ function ContenidoGestion() {
   const indicadores: Indicador[] = [
     {
       label: "Eventos activos",
-      valor: String(activos.length),
+      valor: String(activos.filter((evento) => !haFinalizado(evento)).length),
       sub: `en ${sede === TODAS_LAS_SEDES ? `${sedes.length || 3} sedes` : sede}`,
     },
     {
