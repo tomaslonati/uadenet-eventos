@@ -61,19 +61,19 @@ Sigue fuera de alcance: borrado físico de eventos, lista de espera, y cualquier
 
 ## Estado de implementación
 
-Que el backend funcione no significa que la historia esté entregada: el DoD exige además PR aprobado y mergeado a `dev`, y eso se ve en GitHub, no se replica acá. Lo que sigue es el estado del código a 10/11/2026.
+Que el backend funcione no significa que la historia esté entregada: el DoD exige además PR aprobado y mergeado a `dev`, y eso se ve en GitHub, no se replica acá. Lo que sigue es el estado a 09/12/2026: todas las historias están en `main` y se probaron en producción contra el CORE y el Backoffice reales (detalle en el [README](../../README.md#estado)).
 
 | HU | Prioridad | Backend | Front conectado a la API | Notas |
 |---|---|---|---|---|
 | HU1 crear evento | Must | ✅ | `/eventos/nuevo` | Valida solapamiento de locación contra la base. Locaciones y tarifas vienen de Backoffice |
 | HU2 consultar eventos | Must | ✅ | `/cartelera` (tarjetas / tabla / agenda) | Con búsqueda por texto y filtros por período, precio y cupo |
 | HU3 inscripción gratuita | Must | ✅ | `/eventos/[id]` | Rechaza por cupo y por conflicto horario del usuario |
-| HU4 inscripción paga | Must | ✅ | `/eventos/[id]`, `/cuenta` | Débito idempotente contra CORE. Probado contra el CORE simulado; contra el CORE real falta cargar saldo en las billeteras de prueba |
+| HU4 inscripción paga | Must | ✅ | `/eventos/[id]`, `/cuenta` | Débito idempotente contra CORE y reembolso al cancelar. Probado contra el CORE real |
 | HU5 mis inscripciones | Should | ✅ | `/mis-inscripciones` | Incluye cancelar la inscripción (con reembolso) y las bajas por cancelación del evento |
-| HU6 registrar asistencia | Must | ✅ | `/asistencia` | Solo el creador; QR leído con la cámara del celular (o pegando el código) y lista manual; se habilita 1 hora antes del inicio |
-| HU7 recordatorio | Must | ✅ | `/avisos` | `RecordatoriosService` publica en CORE a los 7 días. En Vercel lo dispara un cron diario ([ADR 0016](../decisions/0016-cron-diario-de-vercel.md)): falta definir `CRON_SECRET` y mergear a `main` |
+| HU6 registrar asistencia | Must | ✅ | `/asistencia` | Solo el creador; QR leído con la cámara del celular (o pegando el código) y lista manual; se habilita 1 hora antes del inicio. Registro y reversión probados en producción; la cámara, solo a mano |
+| HU7 recordatorio | Must | ✅ | `/avisos` | `RecordatoriosService` publica `events.reminder.requested.v1` en CORE a los 7 días. En Vercel lo dispara un cron diario ([ADR 0016](../decisions/0016-cron-diario-de-vercel.md)); probado en producción el 08/12: un único aviso por inscripto |
 | HU8 ver cupo | Could | ✅ | `/gestion`, panel del evento | Cupo, presentismo y recaudación del evento |
-| Gestión del evento (extra) | — | ✅ | `/eventos/[id]/editar`, panel en `/eventos/[id]` | Editar y cancelar con reembolso y avisos (ADR 0015). **Requiere aplicar la migration `0003`** |
+| Gestión del evento (extra) | — | ✅ | `/eventos/[id]/editar`, panel en `/eventos/[id]` | Editar y cancelar con reembolso y avisos (ADR 0015) |
 
 `apps/web` ya no lee datos de prueba: todo sale de `apps/api`. La API valida el JWT de CORE en cada request (`CoreJwtGuard`). Cobertura: la API tiene tests unitarios de las reglas de negocio (solapamiento de locación y de usuario, cupo, saldo, edición y cancelación del evento); se corren con `turbo run test`.
 
