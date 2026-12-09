@@ -57,9 +57,23 @@ const PASOS = [
 const JORNADA = { desde: "08:00", hasta: "22:00" };
 const HORAS_EJE = ["08", "10", "12", "14", "16", "18", "20", "22"];
 
+/** Porcentaje dentro de la pista, recortado: un horario fuera de la jornada
+ * (00:00, por ejemplo) se apoya en el borde en vez de desbordar el gráfico. */
 function posicion(hora: string): number {
   const inicio = minutos(JORNADA.desde);
-  return ((minutos(hora) - inicio) / (minutos(JORNADA.hasta) - inicio)) * 100;
+  const crudo =
+    ((minutos(hora) - inicio) / (minutos(JORNADA.hasta) - inicio)) * 100;
+  return Math.min(Math.max(crudo, 0), 100);
+}
+
+/** Posición y ancho de una franja en la pista, sin salirse de sus bordes. */
+function tramo(desde: string, hasta: string, anchoMinimo = 0) {
+  const inicio = posicion(desde);
+  const ancho = Math.max(posicion(hasta) - inicio, anchoMinimo);
+  return {
+    left: `${Math.min(inicio, 100 - ancho)}%`,
+    width: `${ancho}%`,
+  };
 }
 
 const OPCIONES = [
@@ -601,10 +615,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     <div
                       key={`${reserva.titulo}-${reserva.desde}`}
                       className={estilos.reserva}
-                      style={{
-                        left: `${posicion(reserva.desde)}%`,
-                        width: `${posicion(reserva.hasta) - posicion(reserva.desde)}%`,
-                      }}
+                      style={tramo(reserva.desde, reserva.hasta)}
                     >
                       {reserva.titulo}
                     </div>
@@ -613,10 +624,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     className={`${estilos.nuevo} ${
                       hayConflicto ? estilos.nuevoEnConflicto : ""
                     }`}
-                    style={{
-                      left: `${posicion(form.desde)}%`,
-                      width: `${Math.max(posicion(form.hasta) - posicion(form.desde), 4)}%`,
-                    }}
+                    style={tramo(form.desde, form.hasta, 4)}
                   >
                     Nuevo
                   </div>
