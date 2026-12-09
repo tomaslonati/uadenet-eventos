@@ -180,18 +180,21 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
   // Al editar, la locación actual sigue ofrecida aunque Backoffice ya no la marque apta.
   const ofrecible = (l: (typeof locaciones)[number]) =>
     l.aptoEventos || l.id === evento?.locacionId;
-  const locacionesDeSede = locaciones.filter(
+  // Si la sede no tiene locaciones ofrecibles no se ofrecen las de otras sedes:
+  // la pantalla dice que no hay ninguna.
+  const catalogoLocaciones = locaciones.filter(
     (l) => ofrecible(l) && l.sede === sedeEfectiva,
   );
-  const catalogoLocaciones =
-    locacionesDeSede.length > 0 ? locacionesDeSede : locaciones.filter(ofrecible);
   const nombresLocaciones = catalogoLocaciones.map((l) => l.nombre);
+  const sinLocaciones = nombresLocaciones.length === 0;
 
   const locacionSeleccionada =
     catalogoLocaciones.find((l) => l.nombre === form.locacion) ??
     catalogoLocaciones[0];
-  const nombreLocacionEfectiva =
-    locacionSeleccionada?.nombre ?? form.locacion;
+  const nombreLocacionEfectiva = locacionSeleccionada?.nombre ?? "";
+  const lugar = nombreLocacionEfectiva
+    ? `${sedeEfectiva} — ${nombreLocacionEfectiva}`
+    : sedeEfectiva;
 
   const editar = (cambios: Partial<Formulario>) =>
     setForm((actual) => ({ ...actual, ...cambios }));
@@ -292,6 +295,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
     enUltimoPaso &&
     (hayConflicto ||
       publicando ||
+      sinLocaciones ||
       cupoPorDebajo ||
       tarifaFaltante ||
       (editando && !hayCambios));
@@ -299,6 +303,10 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
   const avanzar = async () => {
     if (paso === 1 && !form.titulo.trim()) {
       mostrarToast("Ingresá un título para el evento.");
+      return;
+    }
+    if (paso === 2 && sinLocaciones) {
+      mostrarToast(`${sedeEfectiva} no tiene locaciones habilitadas.`);
       return;
     }
     if (!enUltimoPaso) {
@@ -554,31 +562,33 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                       }
                       onCambiar={(valor) => {
                         const primeraLoc = locaciones.find(
-                          (l) => l.aptoEventos && l.sede === valor,
+                          (l) => ofrecible(l) && l.sede === valor,
                         );
                         editar({
                           sede: valor,
-                          ...(primeraLoc ? { locacion: primeraLoc.nombre } : {}),
+                          locacion: primeraLoc?.nombre ?? "",
                         });
                       }}
                     />
                   )}
                 </Campo>
                 <Campo label="Locación">
-                  {(id) => (
-                    <Select
-                      id={id}
-                      etiqueta="Locación"
-                      className={hayConflicto ? claseControlError : claseControl}
-                      valor={nombreLocacionEfectiva}
-                      opciones={
-                        nombresLocaciones.length > 0
-                          ? nombresLocaciones
-                          : [nombreLocacionEfectiva]
-                      }
-                      onCambiar={(valor) => editar({ locacion: valor })}
-                    />
-                  )}
+                  {(id) =>
+                    sinLocaciones ? (
+                      <p id={id} className={claseSoloLectura}>
+                        Sin locaciones disponibles
+                      </p>
+                    ) : (
+                      <Select
+                        id={id}
+                        etiqueta="Locación"
+                        className={hayConflicto ? claseControlError : claseControl}
+                        valor={nombreLocacionEfectiva}
+                        opciones={nombresLocaciones}
+                        onCambiar={(valor) => editar({ locacion: valor })}
+                      />
+                    )
+                  }
                 </Campo>
                 <Campo label="Cupo máximo">
                   {(id) => (
@@ -601,6 +611,12 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                 </p>
               ) : null}
 
+              {sinLocaciones ? (
+                <p className={estilos.avisoCampo} role="status">
+                  {sedeEfectiva} no tiene locaciones habilitadas para eventos.
+                  Elegí otra sede o pedí que la habiliten en Backoffice.
+                </p>
+              ) : (
               <div className={estilos.ocupacion}>
                 <div className={estilos.ocupacionHeader}>
                   <span className={estilos.ocupacionTitulo}>
@@ -635,6 +651,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                   ))}
                 </div>
               </div>
+              )}
 
               {choque ? (
                 <div className={estilos.conflicto}>
@@ -669,7 +686,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                     </div>
                   ) : null}
                 </div>
-              ) : (
+              ) : sinLocaciones ? null : (
                 <div className={estilos.disponible}>
                   <span className={estilos.puntoOk} />
                   <span className={estilos.disponibleTexto}>
@@ -869,7 +886,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                 {fechaLarga(form.fecha)} · {rango}
               </span>
               <span>
-                {sedeEfectiva} — {nombreLocacionEfectiva}
+                {lugar}
               </span>
             </div>
             <Cupo
@@ -912,7 +929,7 @@ export function FormularioEvento({ evento }: { evento?: Evento }) {
                   <span>
                     {evento.sede} — {evento.locacion}
                     {" → "}
-                    {sedeEfectiva} — {nombreLocacionEfectiva}
+                    {lugar}
                   </span>
                 </li>
               ) : null}
