@@ -15,7 +15,11 @@ import {
   registrarAsistenciaApi,
   type AsistenteEventoApi,
 } from "@/lib/api";
-import { puedeTomarAsistencia } from "@/lib/dominio";
+import {
+  haFinalizado,
+  ordenarEventosCronologico,
+  puedeTomarAsistencia,
+} from "@/lib/dominio";
 import { horario, iniciales } from "@/lib/formato";
 import { useSesion } from "@/lib/sesion";
 
@@ -56,10 +60,28 @@ export function ControlAsistencia({ eventoId }: { eventoId?: string }) {
   const [registrando, setRegistrando] = useState(false);
 
   // Filtrar exclusivamente los eventos creados por el usuario administrativo actual
-  const misEventosCreados = useMemo(
-    () => catalogo.filter((e) => e.creadoPor === usuario.id),
-    [catalogo, usuario.id],
-  );
+  // Primero los que vienen o están en curso, después los ya terminados (el más reciente primero) y al final los cancelados.
+  const misEventosCreados = useMemo(() => {
+    const propios = catalogo.filter((e) => e.creadoPor === usuario.id);
+    const cancelados = propios.filter((e) => e.estadoPublicacion === "cancelado");
+    const vigentes = propios.filter((e) => e.estadoPublicacion !== "cancelado");
+    return [
+      ...ordenarEventosCronologico(
+        vigentes.filter((e) => !haFinalizado(e)),
+        "asc",
+      ),
+      ...ordenarEventosCronologico(
+        vigentes.filter((e) => haFinalizado(e)),
+        "desc",
+      ),
+      ...ordenarEventosCronologico(cancelados, "desc"),
+    ];
+  }, [catalogo, usuario.id]);
+
+  const etiquetaEvento = (e: (typeof catalogo)[number]) =>
+    `${e.titulo} — ${e.fecha} · ${horario(e.desde, e.hasta)} (${e.locacion})${
+      e.estadoPublicacion === "cancelado" ? " · cancelado" : ""
+    }`;
 
   // Si vino un eventoId por URL, verificar si existe en el catálogo general
   const eventoSolicitado = eventoId
@@ -388,16 +410,11 @@ export function ControlAsistencia({ eventoId }: { eventoId?: string }) {
             <Select
               etiqueta="Cambiar evento"
               className={estilos.selectTrigger}
-              valor={`${eventoActivo.titulo} — ${eventoActivo.fecha} · ${horario(eventoActivo.desde, eventoActivo.hasta)} (${eventoActivo.locacion})`}
-              opciones={misEventosCreados.map(
-                (e) =>
-                  `${e.titulo} — ${e.fecha} · ${horario(e.desde, e.hasta)} (${e.locacion})`,
-              )}
+              valor={etiquetaEvento(eventoActivo)}
+              opciones={misEventosCreados.map(etiquetaEvento)}
               onCambiar={(opcionElegida) => {
                 const ev = misEventosCreados.find(
-                  (e) =>
-                    `${e.titulo} — ${e.fecha} · ${horario(e.desde, e.hasta)} (${e.locacion})` ===
-                    opcionElegida,
+                  (e) => etiquetaEvento(e) === opcionElegida,
                 );
                 if (ev) {
                   router.push(`/asistencia?evento=${ev.id}`);
